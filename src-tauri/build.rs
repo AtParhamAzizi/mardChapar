@@ -1,0 +1,7 @@
+fn main() {
+    println!("cargo:rerun-if-changed=migrations");
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&["workspace_state", "mutate_workspace"]),
+    ))
+    .expect("could not generate the Tauri build configuration");
+}

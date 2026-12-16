@@ -1,0 +1,93 @@
+use std::path::PathBuf;
+
+use serde::Serialize;
+use tauri::State;
+use tokio::sync::OnceCell;
+
+use crate::storage::{Store, StoreError, WorkspaceChange, WorkspaceState};
+
+pub struct DesktopState {
+    path: PathBuf,
+    store: OnceCell<Store>,
+}
+
+impl DesktopState {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            store: OnceCell::new(),
+        }
+    }
+
+    async fn store(&self) -> Result<&Store, CommandError> {
+        self.store
+            .get_or_try_init(|| Store::open(&self.path))
+            .await
+            .map_err(Into::into)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSnapshot {
+    #[serde(flatten)]
+    state: WorkspaceState,
+    database_path: String,
+}
+
+impl DesktopSnapshot {
+    fn new(state: WorkspaceState, desktop: &DesktopState) -> Self {
+        Self {
+            state,
+            database_path: desktop.path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandError {
+    code: &'static str,
+    message: String,
+}
+
+impl From<StoreError> for CommandError {
+    fn from(error: StoreError) -> Self {
+        let code = match &error {
+            StoreError::InvalidName => "invalidName",
+            StoreError::DuplicateName => "duplicateName",
+            StoreError::MissingWorkspace => "missingWorkspace",
+            StoreError::LastWorkspace => "lastWorkspace",
+            StoreError::Database(_) | StoreError::Migration(_) | StoreError::Directory(_) => {
+                let category = match &error {
+                    StoreError::Database(_) => "sqlite",
+                    StoreError::Migration(_) => "migration",
+                    _ => "directory",
+                };
+                tracing::error!(category, "local workspace storage failed");
+                "storageUnavailable"
+            }
+        };
+        Self {
+            code,
+            message: error.to_string(),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn workspace_state(
+    desktop: State<'_, DesktopState>,
+) -> Result<DesktopSnapshot, CommandError> {
+    let state = desktop.store().await?.snapshot().await?;
+    Ok(DesktopSnapshot::new(state, &desktop))
+}
+
+#[tauri::command]
+pub async fn mutate_workspace(
+    desktop: State<'_, DesktopState>,
+    change: WorkspaceChange,
+) -> Result<DesktopSnapshot, CommandError> {
+    let state = desktop.store().await?.mutate(change).await?;
+    Ok(DesktopSnapshot::new(state, &desktop))
+}

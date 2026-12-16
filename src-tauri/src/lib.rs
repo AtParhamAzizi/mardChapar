@@ -1,0 +1,28 @@
+mod commands;
+#[cfg(target_os = "linux")]
+mod linux_display;
+pub mod storage;
+
+use tauri::Manager;
+
+pub fn run() -> tauri::Result<()> {
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::stderr)
+        .try_init();
+
+    #[cfg(target_os = "linux")]
+    linux_display::configure_backend();
+
+    tauri::Builder::default()
+        .setup(|app| {
+            let path = app.path().app_local_data_dir()?.join("mardchapar.sqlite3");
+            app.manage(commands::DesktopState::new(path));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::workspace_state,
+            commands::mutate_workspace,
+        ])
+        .run(tauri::generate_context!())
+}

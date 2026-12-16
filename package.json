@@ -1,0 +1,14 @@
+{
+  "name": "mardchapar",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["frontend"],
+  "scripts": {
+    "desktop": "tauri",
+    "build": "npm --workspace frontend run build",
+    "test": "npm --workspace frontend run test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop-main",
+  "description": "Local workspace operations from the bundled desktop UI",
+  "windows": ["main"],
+  "permissions": ["allow-workspace-state", "allow-mutate-workspace"]
+}
