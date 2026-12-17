@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { BodyMode, RequestDraft } from "../../services/http";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
+import { CurlPreview } from "./CurlPreview";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 
@@ -11,7 +12,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"],
 ];
-const sections = ["Query", "Headers", "Body", "Pre-request", "Post-response", "Variables"] as const;
+const sections = ["Query", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
@@ -113,6 +114,7 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
             </> : <p className="http-hint">No session variables yet.</p>}
           </div>
         )}
+        {section === "Code" && <CurlPreview request={request} before={before} variables={variables} disabled={sending} />}
         <label className="http-timeout">Timeout (ms)
           <input className="http-input" type="number" min={100} max={120000} step={1} value={request.timeoutMs}
             onChange={(event) => patchRequest({ timeoutMs: Number(event.target.value) })} disabled={sending} />

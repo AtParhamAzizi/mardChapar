@@ -5,6 +5,7 @@ fn main() {
             "workspace_state",
             "mutate_workspace",
             "send_http",
+            "curl_snippet",
             "list_collections",
             "load_request",
             "save_request",

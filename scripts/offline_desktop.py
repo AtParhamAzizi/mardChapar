@@ -146,6 +146,26 @@ def verify_http(app):
             'mc.response.json().method === "POST" && mc.response.json().body === "payload"); '
             'mc.setvariable("from_echo", mc.response.json().marker);'
         ))
+        app.button("Code")
+        app.button("Generate cURL")
+        def preview_ready():
+            error = app.js("return document.querySelector('.http-editor [role=alert]')?.textContent")
+            assert not error, error
+            return app.find('[aria-label="cURL command"]')
+
+        wait_until(preview_ready, "generated cURL preview")
+        command = app.js('return document.querySelector("textarea[readonly]").value')
+        assert "--request 'POST'" in command and "--header 'x-demo: loopback'" in command
+        app.button("Copy cURL")
+        wait_until(lambda: app.js(
+            "return document.querySelector('.http-editor [role=status]')?.textContent"
+        ) == "Copied cURL command.", "copy confirmation")
+        echoed = subprocess.check_output(["/bin/sh", "-c", command], timeout=5)
+        assert json.loads(echoed) == {
+            "method": "POST", "path": "/hello", "body": "payload", "marker": "loopback",
+        }
+        app.button("Variables")
+        assert "No session variables yet." in app.js("return document.querySelector('.http-editor').textContent")
         app.button("Send")
         wait_until(lambda: app.find('[aria-label="Response body"]'), "loopback response")
         assert '"/hello"' in app.js('return document.querySelector("[aria-label=\'Response body\']").textContent')

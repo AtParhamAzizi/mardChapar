@@ -46,6 +46,16 @@ export const articles = [
     example: "Leave the example server running while you send requests. The collection and test stay on this device.",
   },
   {
+    title: "Copy an HTTP request as cURL",
+    summary: "Generate a terminal command from the current request.",
+    steps: [
+      "Fill in the URL, method, headers, and body in HTTP client.",
+      "Open Code and click Generate cURL. The preview runs the pre-request script and resolves variables without sending anything.",
+      "Choose Copy cURL and run it in a POSIX shell such as Bash. Regenerate after editing the request.",
+    ],
+    example: "Review the command for credentials before sharing. The command does not contain post-response scripts.",
+  },
+  {
     title: "Send and test an HTTP request",
     summary: "Use the HTTP client and JavaScript hooks with a reachable API.",
     steps: [

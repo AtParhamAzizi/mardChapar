@@ -93,12 +93,18 @@ fn build_headers(fields: &[Field], variables: &Variables) -> Result<HeaderMap, S
     Ok(headers)
 }
 
-pub(super) async fn send(
-    client: &Client,
+pub(super) struct PreparedRequest {
+    pub method: Method,
+    pub url: Url,
+    pub headers: HeaderMap,
+    pub body: Option<String>,
+    pub timeout_ms: u64,
+}
+
+pub(super) fn prepare(
     draft: &RequestDraft,
     variables: &Variables,
-    attempt: &mut Option<AttemptMetrics>,
-) -> Result<ResponsePreview, String> {
+) -> Result<PreparedRequest, String> {
     check_draft_size(draft)?;
     if !(100..=120_000).contains(&draft.timeout_ms) {
         return Err("Timeout must be between 100 and 120,000 milliseconds.".into());
@@ -147,11 +153,25 @@ pub(super) async fn send(
             .or_insert(HeaderValue::from_static(content_type));
         body = Some(text);
     }
+    Ok(PreparedRequest {
+        method,
+        url,
+        headers,
+        body,
+        timeout_ms: draft.timeout_ms,
+    })
+}
+
+pub(super) async fn send(
+    client: &Client,
+    prepared: PreparedRequest,
+    attempt: &mut Option<AttemptMetrics>,
+) -> Result<ResponsePreview, String> {
     let mut request = client
-        .request(method, url)
-        .headers(headers)
-        .timeout(Duration::from_millis(draft.timeout_ms));
-    if let Some(text) = body {
+        .request(prepared.method, prepared.url)
+        .headers(prepared.headers)
+        .timeout(Duration::from_millis(prepared.timeout_ms));
+    if let Some(text) = prepared.body {
         request = request.body(text);
     }
     let started = Instant::now();

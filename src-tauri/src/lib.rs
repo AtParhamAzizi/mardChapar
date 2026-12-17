@@ -26,6 +26,7 @@ pub fn run() -> tauri::Result<()> {
             commands::workspace_state,
             commands::mutate_workspace,
             commands::send_http,
+            commands::curl_snippet,
             commands::list_collections,
             commands::load_request,
             commands::save_request,

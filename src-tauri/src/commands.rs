@@ -130,6 +130,14 @@ pub async fn send_http(
     Ok(output)
 }
 
+#[tauri::command]
+pub async fn curl_snippet(
+    desktop: State<'_, DesktopState>,
+    input: HttpInput,
+) -> Result<String, String> {
+    desktop.http.curl_snippet(input).await
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum AnalyticsAction {

@@ -37,6 +37,12 @@ mc.setvariable("last_status", mc.response.status);
 
 Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
+### Generate a cURL command
+
+In the HTTP client, choose **Code → Generate cURL**. The preview uses the method, URL, headers, and body that mardChapar prepares for Send. It runs the pre-request script with a copy of session variables. Generating the preview never contacts the server or changes the draft.
+
+Select **Copy cURL** to run the command in a POSIX shell such as Bash. The result can contain resolved credentials, so review it before sharing. Post-response scripts are not part of the command. The preview supports text bodies without NUL characters and HEAD requests without a body.
+
 ## Local automation
 
 Go to **Settings → Local API** to start an optional API for listing workspaces, collections, saved requests, and analytics. Use the displayed loopback URL and send the session key as `X-API-Key`. See the [Local API reference](docs/local-api.md) for routes, pagination, and a curl example.

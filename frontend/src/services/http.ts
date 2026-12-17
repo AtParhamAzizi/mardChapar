@@ -43,3 +43,4 @@ export type HttpOutput = {
 };
 
 export const sendHttp = (workspaceId: number, input: HttpInput) => invoke<HttpOutput>("send_http", { workspaceId, input });
+export const curlSnippet = (input: HttpInput) => invoke<string>("curl_snippet", { input });

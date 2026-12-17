@@ -210,3 +210,60 @@ async fn retains_a_response_when_the_post_script_fails() -> Result<(), Box<dyn s
     assert!(!result.variables.contains_key("transient"));
     Ok(())
 }
+
+#[tokio::test]
+async fn curl_preview_uses_scripted_request_and_quotes_literal_arguments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut request = input("GET", "http://127.0.0.1:1/{{route}}?first=one#ignored")?;
+    request.request.timeout_ms = 1250;
+    request.before = r#"
+        mc.setvariable("route", "people");
+        mc.request.method = "POST";
+        mc.request.bodyMode = "text";
+        mc.request.body = "@O'Reilly $SHELL\n";
+        mc.request.query.push({name: "name", value: "Ada & Bea"});
+        mc.request.headers.push({name: "X-Tag", value: "O'Reilly"});
+        mc.request.headers.push({name: "X-Tag", value: ""});
+    "#
+    .into();
+    request.after = "throw Error('should not run');".into();
+    let command = HttpEngine::default().curl_snippet(request).await?;
+    assert!(command.starts_with("printf '%s' '@O'\\''Reilly $SHELL\n' | curl --disable "));
+    assert!(command.contains("--max-time 1.250"));
+    assert!(command.contains("--request 'POST'"));
+    assert!(command.contains("--header 'x-tag: O'\\''Reilly'"));
+    assert!(command.contains("--header 'x-tag;'"));
+    assert!(command.contains("--header 'content-type: text/plain; charset=utf-8'"));
+    assert!(command.contains("--data-binary '@-'"));
+    assert!(command.ends_with("--url 'http://127.0.0.1:1/people?first=one&name=Ada+%26+Bea'"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn curl_preview_validates_input_and_uses_head_mode() -> Result<(), Box<dyn std::error::Error>>
+{
+    let engine = HttpEngine::default();
+    let head = engine
+        .curl_snippet(input("HEAD", "http://127.0.0.1:1")?)
+        .await?;
+    assert!(head.contains(" --head "));
+    let missing = engine
+        .curl_snippet(input("GET", "http://127.0.0.1:1/{{missing}}")?)
+        .await;
+    assert_eq!(missing, Err("Missing session variable: missing".into()));
+
+    let mut invalid_json = input("POST", "http://127.0.0.1:1")?;
+    invalid_json.request.body_mode = mardchapar::http::BodyMode::Json;
+    invalid_json.request.body = "{".into();
+    let send = engine
+        .run(input("GET", "http://127.0.0.1:1/{{missing}}")?)
+        .await;
+    assert_eq!(send.error, Some("Missing session variable: missing".into()));
+    assert!(
+        engine
+            .curl_snippet(invalid_json)
+            .await
+            .is_err_and(|error| error.contains("JSON body"))
+    );
+    Ok(())
+}

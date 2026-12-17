@@ -6,7 +6,7 @@ binary="$(realpath -- "${1:-$root/src-tauri/target/debug/mardchapar}")"
 python="$(command -v "${MARDCHAPAR_TEST_PYTHON:-python3}")"
 test -x "$binary"
 
-for program in bwrap xvfb-run xauth dbus-run-session tauri-driver WebKitWebDriver; do
+for program in bwrap xvfb-run xauth dbus-run-session tauri-driver WebKitWebDriver curl; do
   command -v "$program" >/dev/null || { printf 'Missing test dependency: %s\n' "$program" >&2; exit 1; }
 done
 

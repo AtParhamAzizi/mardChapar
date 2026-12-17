@@ -1,3 +1,4 @@
+mod curl;
 mod scripts;
 mod templates;
 mod transport;
@@ -142,22 +143,16 @@ impl HttpEngine {
 
     async fn execute(
         &self,
-        mut request: RequestDraft,
+        request: RequestDraft,
         before: String,
         after: String,
         output: &mut HttpOutput,
     ) -> Result<(), String> {
-        transport::check_draft_size(&request)?;
-        if before.len() > scripts::MAX_SCRIPT || after.len() > scripts::MAX_SCRIPT {
+        if after.len() > scripts::MAX_SCRIPT {
             return Err("Each script must be 64 KiB or smaller.".into());
         }
-        if !before.trim().is_empty() {
-            let result =
-                scripts::run(Hook::Before, before, &request, &output.variables, None).await?;
-            let updated = output.apply_hook(Hook::Before, result)?;
-            request = updated.ok_or("Pre-request script returned an invalid request.")?;
-        }
-
+        let request = run_before(request, before, output).await?;
+        let prepared = transport::prepare(&request, &output.variables)?;
         let client = self
             .client
             .get_or_try_init(|| async {
@@ -170,8 +165,7 @@ impl HttpEngine {
             })
             .await
             .map_err(|_| "Could not initialize the HTTP transport.")?;
-        output.response =
-            Some(transport::send(client, &request, &output.variables, &mut output.attempt).await?);
+        output.response = Some(transport::send(client, prepared, &mut output.attempt).await?);
         if !after.trim().is_empty() {
             let result = scripts::run(
                 Hook::After,
@@ -185,6 +179,39 @@ impl HttpEngine {
         }
         Ok(())
     }
+
+    pub async fn curl_snippet(&self, input: HttpInput) -> Result<String, String> {
+        validate_variables(&input.variables)?;
+        let _slot = self
+            .slots
+            .try_acquire()
+            .map_err(|_| "The request worker is busy. Try again when a request finishes.")?;
+        let mut output = HttpOutput {
+            variables: input.variables,
+            ..HttpOutput::default()
+        };
+        let request = run_before(input.request, input.before, &mut output).await?;
+        let prepared = transport::prepare(&request, &output.variables)?;
+        curl::render(&prepared)
+    }
+}
+
+async fn run_before(
+    request: RequestDraft,
+    before: String,
+    output: &mut HttpOutput,
+) -> Result<RequestDraft, String> {
+    transport::check_draft_size(&request)?;
+    if before.len() > scripts::MAX_SCRIPT {
+        return Err("Each script must be 64 KiB or smaller.".into());
+    }
+    if before.trim().is_empty() {
+        return Ok(request);
+    }
+    let result = scripts::run(Hook::Before, before, &request, &output.variables, None).await?;
+    output
+        .apply_hook(Hook::Before, result)?
+        .ok_or_else(|| "Pre-request script returned an invalid request.".into())
 }
 
 impl HttpOutput {
