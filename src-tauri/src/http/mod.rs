@@ -90,6 +90,15 @@ pub struct HttpOutput {
     pub variables: Variables,
     pub reports: Vec<ScriptReport>,
     pub error: Option<String>,
+    pub analytics_warning: Option<&'static str>,
+    #[serde(skip)]
+    pub attempt: Option<AttemptMetrics>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AttemptMetrics {
+    pub status: Option<u16>,
+    pub elapsed_ms: u64,
 }
 
 pub struct HttpEngine {
@@ -161,7 +170,8 @@ impl HttpEngine {
             })
             .await
             .map_err(|_| "Could not initialize the HTTP transport.")?;
-        output.response = Some(transport::send(client, &request, &output.variables).await?);
+        output.response =
+            Some(transport::send(client, &request, &output.variables, &mut output.attempt).await?);
         if !after.trim().is_empty() {
             let result = scripts::run(
                 Hook::After,

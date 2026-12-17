@@ -39,6 +39,7 @@ export type HttpOutput = {
   reports: ScriptReport[];
   variables: Variables;
   error: string | null;
+  analyticsWarning: string | null;
 };
 
-export const sendHttp = (input: HttpInput) => invoke<HttpOutput>("send_http", { input });
+export const sendHttp = (workspaceId: number, input: HttpInput) => invoke<HttpOutput>("send_http", { workspaceId, input });

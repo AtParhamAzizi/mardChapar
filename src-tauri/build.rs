@@ -9,6 +9,7 @@ fn main() {
             "load_request",
             "save_request",
             "local_api",
+            "workspace_analytics",
         ]),
     ))
     .expect("could not generate the Tauri build configuration");

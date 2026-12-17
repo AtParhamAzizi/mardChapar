@@ -119,6 +119,7 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
         </label>
       </section>
       {session.error && <p role="alert" className="error">{session.error}</p>}
+      {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}
       <ResponseInspector output={session.output} sending={sending} />
     </div>
   );

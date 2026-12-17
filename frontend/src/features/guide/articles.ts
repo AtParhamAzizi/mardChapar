@@ -1,5 +1,16 @@
 export const articles = [
   {
+    title: "Measure local request activity",
+    summary: "See request counts, response status, success rate, and duration in a workspace.",
+    steps: [
+      "Choose a workspace, open Analytics, and click Start recording.",
+      "Send HTTP requests, then return to Analytics. Pick a time range to review calls and status codes.",
+      "To read the report through the Local API, send GET /analytics?resource=workspace&metrics=api_calls with the current X-API-Key.",
+      "Use Stop recording to pause collection or Clear analytics to remove the workspace’s totals.",
+    ],
+    example: "Analytics are stored on your device. URLs, request bodies, and credentials are excluded.",
+  },
+  {
     title: "List workspace data through the Local API",
     summary: "Read workspace, collection, and saved request names from a local script.",
     steps: [

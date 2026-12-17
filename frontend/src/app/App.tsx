@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, FolderClosed, FolderOpen, LayoutGrid, Moon, Plus, Search, Send, Settings as SettingsIcon, Sun } from "lucide-react";
+import { BookOpen, ChartNoAxesColumn, ChevronDown, FolderClosed, FolderOpen, LayoutGrid, Moon, Plus, Search, Send, Settings as SettingsIcon, Sun } from "lucide-react";
+import { Analytics } from "../features/analytics/Analytics";
 import { HttpWorkspace } from "../features/http/HttpWorkspace";
 import { useHttpSessions } from "../features/http/useHttpSessions";
 import { OfflineGuide } from "../features/guide/OfflineGuide";
@@ -11,6 +12,7 @@ import { changeWorkspace, errorMessage, loadWorkspaces, type Change, type Snapsh
 const views = [
   { id: "http", label: "HTTP client", Icon: Send },
   { id: "collections", label: "Collections", Icon: FolderClosed },
+  { id: "analytics", label: "Analytics", Icon: ChartNoAxesColumn },
   { id: "overview", label: "Overview", Icon: LayoutGrid },
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
   { id: "guide", label: "Offline guide", Icon: BookOpen },
@@ -154,6 +156,7 @@ export function App() {
               <WorkspaceOverview state={state} active={active} busy={busy} openDialog={showDialog} select={select}
                 openGuide={() => setView("guide")} manage={view === "workspaces"} />}
             {view === "guide" && <OfflineGuide searchRequest={searchRequest} />}
+            {view === "analytics" && <Analytics key={active.id} workspaceId={active.id} workspaceName={active.name} />}
             {view === "settings" && <Settings state={state} busy={busy} setTheme={(theme) => void mutate({ kind: "setTheme", theme })} />}
           </div>
         </div>

@@ -7,7 +7,8 @@ use tokio::sync::OnceCell;
 use crate::http::{HttpEngine, HttpInput, HttpOutput};
 use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
-    Collection, SaveRequest, SavedRequest, Store, StoreError, WorkspaceChange, WorkspaceState,
+    AnalyticsDashboard, AnalyticsRange, Collection, SaveRequest, SavedRequest, Store, StoreError,
+    WorkspaceChange, WorkspaceState,
 };
 
 pub struct DesktopState {
@@ -112,9 +113,47 @@ pub async fn mutate_workspace(
 #[tauri::command]
 pub async fn send_http(
     desktop: State<'_, DesktopState>,
+    workspace_id: i64,
     input: HttpInput,
 ) -> Result<HttpOutput, CommandError> {
-    Ok(desktop.http.run(input).await)
+    let mut output = desktop.http.run(input).await;
+    if let Some(attempt) = output.attempt {
+        let recorded = match desktop.store().await {
+            Ok(store) => store.record_attempt(workspace_id, attempt).await.is_ok(),
+            Err(_) => false,
+        };
+        if !recorded {
+            tracing::warn!("local request analytics write failed");
+            output.analytics_warning = Some("Could not update local request analytics.");
+        }
+    }
+    Ok(output)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AnalyticsAction {
+    Read,
+    SetRecording { enabled: bool },
+    Clear,
+}
+
+#[tauri::command]
+pub async fn workspace_analytics(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    action: AnalyticsAction,
+    range: AnalyticsRange,
+) -> Result<AnalyticsDashboard, CommandError> {
+    let store = desktop.store().await?;
+    match action {
+        AnalyticsAction::Read => {}
+        AnalyticsAction::SetRecording { enabled } => {
+            store.set_analytics_recording(workspace_id, enabled).await?
+        }
+        AnalyticsAction::Clear => store.clear_analytics(workspace_id).await?,
+    }
+    Ok(store.analytics_dashboard(workspace_id, range).await?)
 }
 
 #[tauri::command]

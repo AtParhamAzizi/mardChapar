@@ -9,6 +9,7 @@
     "allow-list-collections",
     "allow-load-request",
     "allow-save-request",
-    "allow-local-api"
+    "allow-local-api",
+    "allow-workspace-analytics"
   ]
 }

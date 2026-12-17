@@ -8,4 +8,6 @@ Interactive JavaScript runs in fresh in-process QuickJS runtimes on background t
 
 The optional Local API listens on IPv4 loopback after an explicit start in Settings. It checks the exact local Host, rejects browser origins, and requires a randomly generated key held in memory for that run. It returns paginated names, IDs, dates and methods, without saved request contents or credentials. Stopping it closes the listener and invalidates the key.
 
+Request analytics are opt-in per workspace. SQLite stores daily counts and summed durations by status (or transport failure), without URLs, methods, headers, payloads, script contents, or error text. Old buckets are pruned when recording new activity, and users can clear a workspace's analytics. A valid Local API key can read the aggregate reports.
+
 If you discover a security issue, report it privately to the maintainers rather than posting secrets or a live proof of concept in a public issue.

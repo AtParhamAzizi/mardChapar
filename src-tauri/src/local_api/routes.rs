@@ -12,7 +12,7 @@ use subtle::ConstantTimeEq;
 
 use crate::storage::{Store, StoreError};
 
-type Reply = Response<Full<Bytes>>;
+pub(super) type Reply = Response<Full<Bytes>>;
 
 pub(super) async fn reply(
     request: Request<Incoming>,
@@ -64,6 +64,9 @@ pub(super) async fn reply(
             "GET requests must not include a body.",
         );
     }
+    if request.uri().path() == "/v1/analytics" {
+        return super::analytics::reply(request.uri().query(), store).await;
+    }
     let Some((after, limit)) = pagination(request.uri().query()) else {
         return error(
             StatusCode::BAD_REQUEST,
@@ -104,14 +107,14 @@ fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a H
     values.next().is_none().then_some(value)
 }
 
-fn integer(value: &str) -> Option<i64> {
+pub(super) fn integer(value: &str) -> Option<i64> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     value.parse().ok()
 }
 
-fn resource_id(value: &str) -> Option<i64> {
+pub(super) fn resource_id(value: &str) -> Option<i64> {
     integer(value).filter(|id| *id > 0)
 }
 
@@ -160,14 +163,14 @@ fn invalid_id() -> Reply {
     )
 }
 
-fn error(status: StatusCode, code: &'static str, message: &'static str) -> Reply {
+pub(super) fn error(status: StatusCode, code: &'static str, message: &'static str) -> Reply {
     json(
         status,
         &serde_json::json!({ "error": { "code": code, "message": message } }),
     )
 }
 
-fn json(status: StatusCode, value: &impl Serialize) -> Reply {
+pub(super) fn json(status: StatusCode, value: &impl Serialize) -> Reply {
     let (status, body) = match serde_json::to_vec(value) {
         Ok(body) => (status, Bytes::from(body)),
         Err(_) => (

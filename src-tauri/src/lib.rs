@@ -30,6 +30,7 @@ pub fn run() -> tauri::Result<()> {
             commands::load_request,
             commands::save_request,
             commands::local_api,
+            commands::workspace_analytics,
         ])
         .run(tauri::generate_context!())
 }

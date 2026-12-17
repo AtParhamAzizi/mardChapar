@@ -1,0 +1,14 @@
+.analytics { display: grid; gap: 12px; }
+.analytics .section-heading { margin-bottom: 0; }
+.analytics-controls, .analytics-clear { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.analytics-controls > div { flex: 1 1 260px; }
+.analytics-controls select { margin-left: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--base); }
+.analytics-totals { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.analytics-totals dt { color: var(--muted); }
+.analytics-totals dd { font-size: 1.5rem; font-weight: 650; }
+.analytics-breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr)); gap: 8px; }
+.analytics-breakdowns .setting-card { min-width: 0; }
+.analytics-table { max-height: 19rem; overflow: auto; margin-top: 10px; }
+.analytics-table table { width: 100%; font-variant-numeric: tabular-nums; }
+.analytics-table th, .analytics-table td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); }
+.analytics-table meter { width: 100%; }

@@ -179,6 +179,7 @@ def save_quick_start(app, origin):
     app.button("Insert status 200 test")
     app.button("Send")
     verify_status_test(app, "inserted status test passing")
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
     app.button("Save request")
     app.button("Save request", "//dialog")
     wait_until(lambda: app.js("return document.querySelector('.http-saved-label')?.textContent") == "Local greeting · Saved locally")
@@ -238,6 +239,8 @@ def verify_local_api(app):
     items = get(f"/workspaces/{personal}/collections/{example}/requests")["items"]
     assert len(items) == 1 and items[0]["name"] == "Local greeting" and items[0]["method"] == "GET"
     assert set(items[0]) == {"id", "name", "method"}
+    analytics = get(f"/analytics?resource=workspace&metrics=api_calls&workspaceId={personal}")["data"]["summary"]
+    assert analytics["rows"][0][0:2] == [4, 0], analytics
 
     app.button("Stop local API")
     wait_until(lambda: app.js("return document.querySelector('.setting-api-status')?.textContent") == "Stopped")
@@ -248,6 +251,30 @@ def verify_local_api(app):
         raise
     except URLError:
         pass
+
+
+def start_analytics(app):
+    app.button("Analytics")
+    app.heading("Analytics")
+    app.button("Start recording")
+    wait_until(lambda: app.find("//button[normalize-space(.)='Stop recording']", "xpath"), "recording enabled")
+    app.button("HTTP client")
+    app.heading("HTTP client")
+
+
+def verify_analytics(app):
+    app.js("""document.querySelector('.main-scroll').scrollTop = 0""")
+    app.button("Analytics")
+    app.heading("Analytics")
+    wait_until(lambda: app.js("""return document.querySelector('[data-metric="calls"]')?.textContent""") == "5",
+               "five recorded calls after relaunch")
+    app.button("Stop recording")
+    wait_until(lambda: app.find("//button[normalize-space(.)='Start recording']", "xpath"), "recording stopped")
+    app.js("""document.querySelector('.analytics-clear').scrollIntoView({block: 'center'})""")
+    app.button("Clear analytics…")
+    app.button("Clear all analytics")
+    wait_until(lambda: app.js("""return document.querySelector('[data-metric="calls"]')?.textContent""") == "0",
+               "workspace analytics cleared")
 
 
 def run():
@@ -263,6 +290,7 @@ def run():
                 app.heading("HTTP client")
                 assert app.js("return location.protocol") == "tauri:", "Frontend is using a dev server"
                 assert path.is_file()
+                start_analytics(app)
                 verify_http(app)
                 save_quick_start(app, origin)
                 app.button("Overview")
@@ -330,13 +358,14 @@ def run():
                 app.click("//li/button[.//strong[text()='Personal']]", "xpath")
                 app.heading("Personal")
                 reopen_quick_start(app, origin)
+                verify_analytics(app)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API and analytics; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

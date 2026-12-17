@@ -1,3 +1,4 @@
+mod analytics;
 mod routes;
 
 use std::{

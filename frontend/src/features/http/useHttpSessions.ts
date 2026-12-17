@@ -54,7 +54,7 @@ export function useHttpSessions() {
     running.current.add(id);
     update(id, { sending: true, error: "", output: null });
     try {
-      const output = await sendHttp({ request, before, after, variables });
+      const output = await sendHttp(id, { request, before, after, variables });
       if (running.current.has(id)) {
         update(id, { output, variables: output.variables, error: output.error ?? "" });
       }

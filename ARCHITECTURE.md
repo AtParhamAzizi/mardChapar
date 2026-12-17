@@ -33,6 +33,8 @@ The interactive hooks run in fresh QuickJS contexts on blocking pool threads, wi
 
 The optional Local API is an HTTP/1 listener owned by desktop state. It binds IPv4 loopback on an assigned port, authenticates with an in-memory key, and limits simultaneous connections and their duration. Its read queries use workspace and collection IDs plus keyset pagination; the listener never reads request templates.
 
+Analytics updates use transport results from desktop sends. SQLite atomically increments UTC day and status counters only when workspace recording is enabled. Reads cover at most 365 UTC days, and recording prunes older counters. The desktop and authenticated Local API read the same aggregates; no per-request history is stored by Analytics.
+
 Importers will parse into validated intermediate types and report unsupported constructs before a transactional commit. Format adapters must retain source data when needed to avoid silent loss. Use a versioned logical format for workspace sharing and a separate consistent snapshot for database backup.
 
 ## Main risks

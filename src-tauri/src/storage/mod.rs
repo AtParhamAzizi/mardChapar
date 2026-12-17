@@ -1,3 +1,4 @@
+mod analytics;
 mod collections;
 mod inventory;
 mod workspaces;
@@ -9,6 +10,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use analytics::{AnalyticsDashboard, AnalyticsRange, CallTotals};
 pub use collections::{Collection, CollectionTarget, RequestTemplate, SaveRequest, SavedRequest};
 pub use workspaces::{Theme, Workspace, WorkspaceChange, WorkspaceState};
 

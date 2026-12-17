@@ -5,7 +5,7 @@ use reqwest::{
     header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 
-use super::{BodyMode, Field, RequestDraft, ResponsePreview, Variables};
+use super::{AttemptMetrics, BodyMode, Field, RequestDraft, ResponsePreview, Variables};
 
 const MAX_URL: usize = 16 * 1024;
 const MAX_FIELDS: usize = 32 * 1024;
@@ -97,6 +97,7 @@ pub(super) async fn send(
     client: &Client,
     draft: &RequestDraft,
     variables: &Variables,
+    attempt: &mut Option<AttemptMetrics>,
 ) -> Result<ResponsePreview, String> {
     check_draft_size(draft)?;
     if !(100..=120_000).contains(&draft.timeout_ms) {
@@ -154,8 +155,21 @@ pub(super) async fn send(
         request = request.body(text);
     }
     let started = Instant::now();
-    let response = request.send().await.map_err(network_error)?;
-    read_preview(response, started).await
+    let result = match request.send().await {
+        Ok(response) => read_preview(response, started).await,
+        Err(error) => Err(network_error(error)),
+    };
+    *attempt = Some(AttemptMetrics {
+        status: result.as_ref().ok().map(|response| response.status),
+        elapsed_ms: result
+            .as_ref()
+            .map_or_else(|_| elapsed_ms(started), |response| response.elapsed_ms),
+    });
+    result
+}
+
+fn elapsed_ms(started: Instant) -> u64 {
+    started.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
 }
 
 fn content_type(mode: BodyMode) -> Option<&'static str> {
@@ -230,6 +244,6 @@ async fn read_preview(
         truncated,
         binary,
         preview_bytes: preview.len(),
-        elapsed_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+        elapsed_ms: elapsed_ms(started),
     })
 }
