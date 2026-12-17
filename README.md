@@ -41,6 +41,8 @@ Open **Tests & logs** to see assertions and `console.log()` output. Read a varia
 
 Go to **Settings → Local API** to start an optional API for listing workspaces, collections, saved requests, and analytics. Use the displayed loopback URL and send the session key as `X-API-Key`. See the [Local API reference](docs/local-api.md) for routes, pagination, and a curl example.
 
+Use `GET /api-catalog/discovery-services` to search saved collections by name and list their request counts.
+
 For request metrics, choose a workspace and open **Analytics → Start recording**. This records daily counts, HTTP statuses, and timing totals locally. Stop recording or clear the workspace's totals from the same panel. Nothing is uploaded.
 
 ## Build and run

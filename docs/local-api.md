@@ -37,6 +37,23 @@ Malformed IDs or pagination return `400`; missing or invalid keys return `401`; 
 
 Saved URLs, headers, bodies, scripts, response contents, variables and credentials are outside the API's scope. The API does not execute requests or modify the database.
 
+## Catalog discovery services
+
+`GET /api-catalog/discovery-services` adapts the [Postman discovered services endpoint](https://learning.postman.com/api-docs/api-reference/api-catalog/get-api-catalog-discovery-services) to saved local collections. Each collection is a service with source `local_collection` and status `integrated`. Its `endpointsCount` counts saved request templates, including multiple requests for the same URL. The catalog reads SQLite without contacting any of those URLs. It does not connect to gateways or remote discovery providers.
+
+| Query parameter | Effect |
+| --- | --- |
+| `search` | Case-insensitive substring of the collection name, up to 80 characters. |
+| `workspaceId` | Positive local workspace ID. Omit to search all workspaces. |
+| `discoverySource` | Use `local_collection`. Recognized Postman sources (`api_gateway_app`, `insights_project`, `infra_watcher`, `public_api`) have no local matches. |
+| `status` | Comma-separated values. `integrated` matches local collections; `discovered` and `archived` have no local matches. |
+| `limit` | Page size from 1 to 100, default 20. |
+| `cursor` | Pass the previous page's `meta.nextCursor` with the same filters. |
+
+Results contain `data` and `meta` with `total` (all matching services before pagination) and `nextCursor` (null on the last page). Items are ordered by collection ID and include a string service ID, the local `workspaceId`, the name, status, source, and endpoint count. Version and environment fields are null, tags are empty, and discovery timestamps are omitted because saved collections do not record them. Invalid filters or cursors return `400`.
+
+For example, append `/api-catalog/discovery-services?search=billing&limit=10` to the displayed base URL and send the regular `X-API-Key` header.
+
 ## Analytics metadata
 
 `GET /analytics-metadata` adapts the [Postman analytics catalog](https://learning.postman.com/api-docs/api-reference/analytics/get-analytics-metadata) to local reports. It lists the available resources and metrics under `data.resources`. It requires the same `X-API-Key` header as the reports and works even when recording is off or no reports contain data.

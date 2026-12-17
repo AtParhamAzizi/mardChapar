@@ -239,6 +239,13 @@ def verify_local_api(app):
     items = get(f"/workspaces/{personal}/collections/{example}/requests")["items"]
     assert len(items) == 1 and items[0]["name"] == "Local greeting" and items[0]["method"] == "GET"
     assert set(items[0]) == {"id", "name", "method"}
+    catalog = get(
+        f"/api-catalog/discovery-services?workspaceId={personal}&search=GETTING%20STARTED&limit=1"
+    )
+    assert catalog["meta"] == {"total": 1, "nextCursor": None}, catalog
+    service, = catalog["data"]
+    assert service["id"] == f"collection:{example}" and service["name"] == "Getting started"
+    assert service["endpointsCount"] == len(items) and service["discoverySource"] == "local_collection"
     metadata = get("/analytics-metadata?resources=workspace&metrics=api_calls&include=parameters%2Cresponse")
     resource, = metadata["data"]["resources"]
     metric, = resource["metrics"]
@@ -377,7 +384,7 @@ def run():
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API, analytics and metadata; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

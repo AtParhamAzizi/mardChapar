@@ -1,5 +1,16 @@
 export const articles = [
   {
+    title: "Discover services in the local API catalog",
+    summary: "Search saved collections by name and see how many request templates each contains.",
+    steps: [
+      "Save requests to a named collection for the service you want to list.",
+      "In Settings → Local API, click Start local API and Show API key.",
+      "Send GET /api-catalog/discovery-services to the displayed base URL with the X-API-Key header. Use search to find a collection and workspaceId to limit the results to one workspace.",
+      "To read another page, pass meta.nextCursor as cursor with the same filters. A null nextCursor means you have reached the end.",
+    ],
+    example: "Try /api-catalog/discovery-services?search=billing&limit=10. The catalog reads saved collections without contacting their servers.",
+  },
+  {
     title: "Measure local request activity",
     summary: "See request counts, response status, success rate, and duration in a workspace.",
     steps: [

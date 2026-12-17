@@ -1,4 +1,5 @@
 mod analytics;
+mod catalog;
 mod routes;
 
 use std::{

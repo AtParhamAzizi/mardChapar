@@ -1,4 +1,5 @@
 mod analytics;
+mod catalog;
 mod collections;
 mod inventory;
 mod workspaces;

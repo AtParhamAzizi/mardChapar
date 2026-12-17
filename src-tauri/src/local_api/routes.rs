@@ -67,6 +67,9 @@ pub(super) async fn reply(
     match request.uri().path() {
         "/v1/analytics" => return super::analytics::reply(request.uri().query(), store).await,
         "/v1/analytics-metadata" => return super::analytics::metadata_reply(request.uri().query()),
+        "/v1/api-catalog/discovery-services" => {
+            return super::catalog::reply(request.uri().query(), store).await;
+        }
         _ => {}
     }
     let Some((after, limit)) = pagination(request.uri().query()) else {

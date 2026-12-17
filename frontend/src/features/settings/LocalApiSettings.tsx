@@ -49,7 +49,7 @@ export function LocalApiSettings() {
           placeholder={reveal ? undefined : "Hidden"} readOnly aria-label="API key" spellCheck={false} autoComplete="off" /></label>
         <button className="button self-start" type="button" aria-pressed={reveal} disabled={busy}
           onClick={() => setReveal(!reveal)}>{reveal ? "Hide API key" : "Show API key"}</button>
-        <p>Use the <code>X-API-Key</code> header with <code>GET /workspaces</code> to list workspaces or <code>GET /analytics-metadata</code> to discover analytics reports. The key changes each time the API starts.</p>
+        <p>Use the <code>X-API-Key</code> header with <code>GET /workspaces</code>, <code>GET /api-catalog/discovery-services</code>, or <code>GET /analytics-metadata</code>. The key changes each time the API starts.</p>
       </div>}
     </div>
   );
