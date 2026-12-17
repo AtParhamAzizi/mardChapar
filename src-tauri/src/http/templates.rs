@@ -1,6 +1,6 @@
 use reqwest::{Method, Url};
 
-use super::{RequestDraft, scripts, transport};
+use super::{RequestDraft, scripts, transport, urls};
 
 pub(crate) fn validate_template(
     draft: &RequestDraft,
@@ -15,16 +15,7 @@ pub(crate) fn validate_template(
         return Err("Enter an HTTP method and a request URL before saving.".into());
     }
     let url = draft.url.trim();
-    let authority = url.split_once("://").map(|(_, rest)| {
-        rest.trim_start_matches(['/', '\\'])
-            .split(['/', '\\', '?', '#'])
-            .next()
-            .unwrap_or("")
-    });
-    if authority.is_some_and(|value| value.contains('@'))
-        || Url::parse(url)
-            .is_ok_and(|value| !value.username().is_empty() || value.password().is_some())
-    {
+    if urls::contains_user_info(url) {
         return Err("Remove credentials from the URL before saving.".into());
     }
     let has_literal_header = draft.headers.iter().any(|field| {

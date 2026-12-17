@@ -37,6 +37,14 @@ mc.setvariable("last_status", mc.response.status);
 
 Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
+### URL and path parameters
+
+Enter a host and path such as `localhost:8080/customers/:id`. mardChapar uses HTTP when you omit the scheme; enter `https://` explicitly for TLS.
+
+Open **Path**, add a row named `id`, and enter a value such as `north/42`. mardChapar sends that value as one segment, `north%2F42`. A placeholder fills a whole segment, and its name can contain ASCII letters, digits, underscores, or hyphens. Use `%3A` for a literal leading colon. Path values accept `{{variable}}` and are saved with the request. A pre-request script can edit the rows through `mc.request.path`.
+
+Put query parameters directly in the URL or add rows in **Query**. Table rows are appended to the URL's existing query parameters.
+
 ### Generate a cURL command
 
 In the HTTP client, choose **Code → Generate cURL**. The preview uses the method, URL, headers, and body that mardChapar prepares for Send. It runs the pre-request script with a copy of session variables. Generating the preview never contacts the server or changes the draft.

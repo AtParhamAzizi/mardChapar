@@ -8,6 +8,7 @@ export type Variables = Record<string, Json>;
 export type RequestDraft = {
   method: string;
   url: string;
+  path: Field[];
   query: Field[];
   headers: Field[];
   body: string;

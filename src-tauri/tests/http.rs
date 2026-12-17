@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use mardchapar::http::{HttpEngine, HttpInput};
+use mardchapar::http::{Field, HttpEngine, HttpInput};
 use serde_json::{Value, json};
 
 fn input(method: &str, address: &str) -> Result<HttpInput, serde_json::Error> {
@@ -264,6 +264,118 @@ async fn curl_preview_validates_input_and_uses_head_mode() -> Result<(), Box<dyn
             .curl_snippet(invalid_json)
             .await
             .is_err_and(|error| error.contains("JSON body"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn path_parameters_encode_one_segment_for_send_and_curl()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(1, |line, _, _| {
+        (
+            200,
+            serde_json::to_vec(&json!({"line": line})).expect("fixture JSON"),
+        )
+    })?;
+    let host = address
+        .strip_prefix("http://")
+        .ok_or("invalid fixture URL")?;
+    let suffix = "/api%20v1/:id/%3Aseen/:id/?direct=%2F&label=blue+green";
+    let expected = "/api%20v1/Ada%2F%20%26%3F%23%25%C3%A9/%3Aseen/Ada%2F%20%26%3F%23%25%C3%A9/?direct=%2F&label=blue+green&label=other";
+    let draft = || -> Result<HttpInput, serde_json::Error> {
+        let mut request = input("GET", &format!("{host}{suffix}#ignored"))?;
+        request.request.path.push(Field {
+            name: "id".into(),
+            value: "{{part}}".into(),
+        });
+        request.request.query.push(Field {
+            name: "label".into(),
+            value: "other".into(),
+        });
+        request.before = r#"mc.setvariable("part", "Ada/ &?#%é");"#.into();
+        Ok(request)
+    };
+    let engine = HttpEngine::default();
+    let command = engine.curl_snippet(draft()?).await?;
+    assert!(
+        command.ends_with(&format!("--url '{address}{expected}'")),
+        "{command}"
+    );
+    let response = engine.run(draft()?).await;
+    assert_eq!(response.error, None);
+    let wire: Value = serde_json::from_str(&response.response.expect("fixture response").body)?;
+    assert_eq!(wire["line"], format!("GET {expected} HTTP/1.1"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_invalid_path_bindings_without_a_send() -> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    let field = |name: &str, value: &str| Field {
+        name: name.into(),
+        value: value.into(),
+    };
+    for (path, expected) in [
+        (vec![], "Set a value for path parameter: id"),
+        (vec![field("id", "")], "Path parameter id cannot be empty"),
+        (vec![field("id", "..")], "Path parameter id cannot be empty"),
+        (
+            vec![field("id", "one"), field("id", "two")],
+            "listed more than once",
+        ),
+        (vec![field("bad/key", "one")], "Path parameter names use"),
+        (
+            vec![field("id", "{{part}}")],
+            "Missing session variable: part",
+        ),
+    ] {
+        let mut request = input("GET", "http://127.0.0.1:1/api/:id")?;
+        request.request.path = path;
+        let response = engine.run(request).await;
+        assert!(response.attempt.is_none());
+        assert!(
+            response.error.is_some_and(|error| error.contains(expected)),
+            "{expected}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_urls_accept_hosts_and_explicit_http_schemes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for (source, expected) in [
+        ("localhost:9000/a", "http://localhost:9000/a"),
+        (
+            "example.invalid?next=https://elsewhere.invalid/",
+            "http://example.invalid/?next=https://elsewhere.invalid/",
+        ),
+        ("[::1]:8080/a", "http://[::1]:8080/a"),
+        ("HTTPS://example.invalid/a", "https://example.invalid/a"),
+    ] {
+        let command = engine.curl_snippet(input("GET", source)?).await?;
+        assert!(
+            command.ends_with(&format!("--url '{expected}'")),
+            "{command}"
+        );
+    }
+    for source in [
+        "ftp://example.invalid/path",
+        "mailto:user",
+        "/relative",
+        "localhost:bad",
+    ] {
+        assert!(
+            engine.curl_snippet(input("GET", source)?).await.is_err(),
+            "{source}"
+        );
+    }
+    assert!(
+        engine
+            .curl_snippet(input("GET", "user:secret@localhost:9000/path")?)
+            .await
+            .is_err_and(|error| error.contains("credentials in the URL"))
     );
     Ok(())
 }

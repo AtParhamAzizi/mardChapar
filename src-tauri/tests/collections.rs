@@ -17,6 +17,7 @@ fn input(target: CollectionTarget) -> SaveRequest {
                     name: "Authorization".into(),
                     value: "Bearer {{token}}".into(),
                 }],
+                path: Vec::new(),
                 query: Vec::new(),
                 body_mode: BodyMode::None,
                 body: String::new(),
@@ -30,6 +31,19 @@ fn input(target: CollectionTarget) -> SaveRequest {
 
 fn collection(name: &str) -> CollectionTarget {
     CollectionTarget::New { name: name.into() }
+}
+
+#[test]
+fn reads_saved_request_templates_without_path_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let saved: RequestTemplate = serde_json::from_str(
+        r#"{
+        "request": {"url":"http://localhost", "method":"GET", "query":[], "headers":[],
+                    "bodyMode":"none", "body":"", "timeoutMs":2000},
+        "before":"", "after":""
+    }"#,
+    )?;
+    assert!(saved.request.path.is_empty());
+    Ok(())
 }
 
 #[tokio::test]
@@ -47,6 +61,11 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     change.id = Some(initial.id);
     change.name = "Updated request".into();
     change.content.request.method = "POST".into();
+    change.content.request.url = "{{origin}}/greet/:name".into();
+    change.content.request.path.push(Field {
+        name: "name".into(),
+        value: "Ada & Bea".into(),
+    });
     change.content.request.body_mode = BodyMode::Json;
     change.content.request.body = r#"{"hello":"world"}"#.into();
     store.save_request(workspace, change).await?;
@@ -60,7 +79,9 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     assert_eq!(library[0].requests[0].method, "POST");
     let loaded = store.load_request(workspace, initial.id).await?;
     assert_eq!(loaded.name, "Updated request");
-    assert_eq!(loaded.content.request.url, "{{origin}}/greet");
+    assert_eq!(loaded.content.request.url, "{{origin}}/greet/:name");
+    assert_eq!(loaded.content.request.path[0].name, "name");
+    assert_eq!(loaded.content.request.path[0].value, "Ada & Bea");
     assert_eq!(loaded.content.request.body, r#"{"hello":"world"}"#);
     assert_eq!(loaded.content.request.headers[0].value, "Bearer {{token}}");
     assert_eq!(loaded.content.before, initial.content.before);
@@ -135,6 +156,7 @@ async fn refuses_common_literal_credentials_on_save() -> Result<(), Box<dyn std:
     ));
     for url in [
         "http://user:sample-secret@localhost/",
+        "user:sample-secret@localhost:8080/people/:id",
         "{{origin}}/greet?api%5Fkey=sample-secret",
     ] {
         let mut draft = input(collection("Learn"));

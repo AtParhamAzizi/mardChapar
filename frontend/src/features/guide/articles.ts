@@ -46,6 +46,16 @@ export const articles = [
     example: "Leave the example server running while you send requests. The collection and test stay on this device.",
   },
   {
+    title: "Use path and query parameters",
+    summary: "Fill a URL path from named values and add query parameters.",
+    steps: [
+      "Enter localhost:8080/customers/:id. Include https:// explicitly when the endpoint uses TLS.",
+      "Open Path, choose Add row, and enter id as its name and north/42 as its value.",
+      "Add query parameters in Query or type them after ? in the URL. Send the request or preview it in Code.",
+    ],
+    example: "The path value north/42 is sent as north%2F42. Saved requests keep the placeholder and its value.",
+  },
+  {
     title: "Copy an HTTP request as cURL",
     summary: "Generate a terminal command from the current request.",
     steps: [

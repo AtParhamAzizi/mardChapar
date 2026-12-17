@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import type { Field } from "../../services/http";
 
 type Props = {
@@ -6,16 +7,17 @@ type Props = {
   fields: Field[];
   onChange: (fields: Field[]) => void;
   disabled: boolean;
+  hint?: ReactNode;
 };
 
-export function RequestFields({ title, fields, onChange, disabled }: Props) {
+export function RequestFields({ title, fields, onChange, disabled, hint }: Props) {
   function edit(index: number, key: keyof Field, value: string) {
     onChange(fields.map((field, position) => position === index ? { ...field, [key]: value } : field));
   }
 
   return (
     <div className="http-fields">
-      <p className="http-hint">{title} accept <code>{"{{variable}}"}</code> templates.</p>
+      <p className="http-hint">{hint && <>{hint} </>}{title} accept <code>{"{{variable}}"}</code> templates.</p>
       {fields.map(({ name, value }, index) => (
         <div className="http-field-row" key={index}>
           <input className="http-input" aria-label={`${title} name ${index + 1}`} placeholder="Name" value={name}

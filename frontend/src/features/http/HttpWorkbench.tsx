@@ -12,7 +12,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"],
 ];
-const sections = ["Query", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Code"] as const;
+const sections = ["Query", "Path", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
@@ -61,7 +61,7 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
           {custom && <input className="http-input http-custom" aria-label="Custom HTTP method" placeholder="PROPFIND"
             value={request.method} onChange={(event) => patchRequest({ method: event.target.value })}
             required maxLength={32} disabled={sending} />}
-          <input className="http-input http-url" aria-label="Request URL" placeholder="http://localhost:8080/api"
+          <input className="http-input http-url" aria-label="Request URL" placeholder="localhost:8080/api"
             value={request.url} onChange={(event) => patchRequest({ url: event.target.value })}
             spellCheck={false} autoComplete="off" disabled={sending} />
           <button className="button primary http-send-button" disabled={sending}><Send size={16} /> {sending ? "Sending…" : "Send"}</button>
@@ -72,6 +72,9 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
         </div>
         {section === "Query" && <RequestFields title="Query parameters" fields={request.query}
           disabled={sending} onChange={(query) => patchRequest({ query })} />}
+        {section === "Path" && <RequestFields title="Path parameters" fields={request.path}
+          hint={<>Use <code>/customers/:id</code> in the URL, then add a row named <code>id</code>. Each value fills one path segment.</>}
+          disabled={sending} onChange={(path) => patchRequest({ path })} />}
         {section === "Headers" && <RequestFields title="Headers" fields={request.headers}
           disabled={sending} onChange={(headers) => patchRequest({ headers })} />}
         {section === "Body" && (

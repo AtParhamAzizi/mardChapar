@@ -187,15 +187,22 @@ def verify_http(app):
 def save_quick_start(app, origin):
     app.button("New request")
     app.button("Discard edits", "//dialog")
-    app.type('[aria-label="Request URL"]', origin + "/getting-started")
+    app.type('[aria-label="Request URL"]', origin.removeprefix("http://") + "/quick/:name")
+    app.button("Path")
+    app.button("Add row")
+    app.type('[aria-label="Path parameters name 1"]', "name")
+    app.type('[aria-label="Path parameters value 1"]', "Ada/Bea")
     app.button("Send")
     wait_until(lambda: app.find('[aria-label="Response body"]'), "first quick start response")
+    assert "/quick/Ada%2FBea" in app.js("""return document.querySelector('[aria-label="Response body"]').textContent""")
     app.button("Save request")
     app.type('dialog input[name="request-name"]', "Local greeting")
     app.type('dialog input[name="collection-name"]', "Getting started")
     app.button("Save request", "//dialog")
     wait_until(lambda: app.js("return document.querySelector('.http-saved-label')?.textContent") == "Local greeting · Saved locally")
     app.button("Post-response")
+    app.type('[aria-label="Post-response JavaScript"]',
+             'mc.assert(mc.response.json().path === "/quick/Ada%2FBea", "Expected an encoded path");')
     app.button("Insert status 200 test")
     app.button("Send")
     verify_status_test(app, "inserted status test passing")
@@ -211,7 +218,9 @@ def reopen_quick_start(app, origin):
     wait_until(lambda: app.js("return document.querySelector('.collection-name')?.textContent") == "Getting started")
     app.click('[aria-label="Open Local greeting"]')
     app.heading("HTTP client")
-    assert app.js("""return document.querySelector('[aria-label="Request URL"]').value""") == origin + "/getting-started"
+    assert app.js("""return document.querySelector('[aria-label="Request URL"]').value""") == origin.removeprefix("http://") + "/quick/:name"
+    app.button("Path")
+    assert app.js("""return document.querySelector('[aria-label="Path parameters value 1"]').value""") == "Ada/Bea"
     app.button("Post-response")
     assert 'mc.test("Status is 200"' in app.js("""return document.querySelector('[aria-label="Post-response JavaScript"]').value""")
     app.button("Send")

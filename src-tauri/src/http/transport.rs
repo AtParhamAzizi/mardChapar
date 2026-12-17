@@ -5,22 +5,21 @@ use reqwest::{
     header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 
-use super::{AttemptMetrics, BodyMode, Field, RequestDraft, ResponsePreview, Variables};
+use super::{AttemptMetrics, BodyMode, Field, RequestDraft, ResponsePreview, Variables, urls};
 
-const MAX_URL: usize = 16 * 1024;
 const MAX_FIELDS: usize = 32 * 1024;
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_PREVIEW: usize = 512 * 1024;
 const MAX_BINARY_PREVIEW: usize = 4096;
 
 pub(super) fn check_draft_size(draft: &RequestDraft) -> Result<(), String> {
-    if draft.method.len() > 32 || draft.url.len() > MAX_URL || draft.body.len() > MAX_BODY {
+    if draft.method.len() > 32 || draft.url.len() > urls::MAX_URL || draft.body.len() > MAX_BODY {
         return Err(
             "Request exceeds the limits for method (32 bytes), URL (16 KiB), or body (1 MiB)."
                 .into(),
         );
     }
-    for fields in [&draft.query, &draft.headers] {
+    for fields in [&draft.path, &draft.query, &draft.headers] {
         if fields.len() > 128
             || fields
                 .iter()
@@ -34,7 +33,11 @@ pub(super) fn check_draft_size(draft: &RequestDraft) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve(template: &str, variables: &Variables, limit: usize) -> Result<String, String> {
+pub(super) fn resolve(
+    template: &str,
+    variables: &Variables,
+    limit: usize,
+) -> Result<String, String> {
     let mut output = String::new();
     let mut remaining = template;
     while let Some((prefix, tail)) = remaining.split_once("{{") {
@@ -111,33 +114,7 @@ pub(super) fn prepare(
     }
     let method = Method::from_bytes(draft.method.trim().as_bytes())
         .map_err(|_| "Enter a valid HTTP method.")?;
-    let url = resolve(draft.url.trim(), variables, MAX_URL)?;
-    let mut url = Url::parse(&url).map_err(|_| "Enter a complete HTTP or HTTPS URL.")?;
-    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
-        return Err("Enter a complete HTTP or HTTPS URL.".into());
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err("Use an Authorization header instead of credentials in the URL.".into());
-    }
-    url.set_fragment(None);
-    if !draft.query.is_empty() {
-        let mut query_bytes = 0;
-        for field in &draft.query {
-            if field.name.is_empty() && field.value.is_empty() {
-                continue;
-            }
-            let name = resolve(&field.name, variables, MAX_URL)?;
-            let value = resolve(&field.value, variables, MAX_URL)?;
-            query_bytes += name.len() + value.len();
-            if query_bytes > MAX_URL {
-                return Err("Resolved query parameters exceed 16 KiB.".into());
-            }
-            url.query_pairs_mut().append_pair(&name, &value);
-        }
-    }
-    if url.as_str().len() > MAX_URL {
-        return Err("The encoded URL exceeds 16 KiB.".into());
-    }
+    let url = urls::prepare(draft, variables)?;
 
     let mut headers = build_headers(&draft.headers, variables)?;
     let mut body = None;

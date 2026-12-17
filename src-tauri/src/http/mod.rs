@@ -2,6 +2,7 @@ mod curl;
 mod scripts;
 mod templates;
 mod transport;
+mod urls;
 
 pub(crate) use templates::validate_template;
 
@@ -27,6 +28,8 @@ pub struct Field {
 pub struct RequestDraft {
     pub method: String,
     pub url: String,
+    #[serde(default)]
+    pub path: Vec<Field>,
     pub query: Vec<Field>,
     pub headers: Vec<Field>,
     pub body: String,
