@@ -23,11 +23,11 @@ mardChapar is a local desktop application. Tauri embeds the compiled React UI, a
 
 ## Design for subsequent phases
 
-The HTTP engine will use a Tokio request coordinator and Reqwest with Rustls. An immutable resolved request will cross into the transport module. Response metadata, bounded previews, and streamed files will use separate contracts so large bodies stay out of the IPC path. A cancellation ID will follow each operation from the tab to the transport.
+The interactive HTTP engine uses Tokio and Reqwest with Rustls. Before the send, it applies the pre-request hook and resolves session templates into a validated request. Rust reads a bounded response preview and executes the post-response hook before returning metadata and script results over IPC. Streamed files and cancellation remain follow-up work.
 
 Collections, environments, and history will be stored under workspace IDs. Repositories and integration tests must bind that ID in every workspace-scoped read or write. Variable lookup will be deterministic: local/script → iteration → request → folder (nearest first) → environment → collection → global. Unresolved names surface as validation errors; secrets resolve through a credential service.
 
-The script worker will be separate from the application and expose a narrow message interface. It will have a deterministic execution budget, a memory cap, and no direct filesystem or network access. Explicitly enabled script HTTP requests will use the same Rust transport and permission checks as other requests. The collection runner will use the same executor as interactive requests.
+The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. The frontend keeps each workspace's draft and session variables in memory. Process isolation, explicit host call permissions, and collection execution remain follow-up work.
 
 Importers will parse into validated intermediate types and report unsupported constructs before a transactional commit. Format adapters must retain source data when needed to avoid silent loss. Use a versioned logical format for workspace sharing and a separate consistent snapshot for database backup.
 

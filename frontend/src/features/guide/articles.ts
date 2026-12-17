@@ -1,5 +1,16 @@
 export const articles = [
   {
+    title: "Send and test an HTTP request",
+    summary: "Use the HTTP client and JavaScript hooks with a reachable API.",
+    steps: [
+      "Open HTTP client, enter the method and URL, and configure query parameters, headers, or a body.",
+      'In Pre-request, try mc.setvariable("route", "health") with a URL ending in /{{route}}.',
+      'In Post-response, try mc.test("Status is OK", () => mc.response.status === 200).',
+      "Click Send. Open Tests & logs below the request to see assertions and console output.",
+    ],
+    example: "Use a server on localhost to send requests without internet access.",
+  },
+  {
     title: "Create and switch workspaces",
     summary: "Keep API projects organized on one device.",
     steps: [

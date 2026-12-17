@@ -1,4 +1,5 @@
 mod commands;
+pub mod http;
 #[cfg(target_os = "linux")]
 mod linux_display;
 pub mod storage;
@@ -23,6 +24,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::workspace_state,
             commands::mutate_workspace,
+            commands::send_http,
         ])
         .run(tauri::generate_context!())
 }

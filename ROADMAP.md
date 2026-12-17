@@ -12,4 +12,6 @@ Deliver and test one vertical slice at a time. See [FEATURE_MATRIX.md](FEATURE_M
 | 6. Advanced workflows | API docs and spec adapters → advanced auth and TLS → workspace snapshots and exchange → diagnostics and performance | Test documented compatibility, no credential leakage, restore, and large workloads. |
 | 7. Distribution | Security review → migration and crash recovery → installers and OS matrix → end to end offline acceptance | On each supported installer, fresh launch and restart offline with a local API, workspace, collection, environment, auth, scripts, and verified tests. |
 
+The first HTTP slice includes a request editor, a bounded response viewer, and local JavaScript hooks with workspace session variables. Next within Phase 2: cancellation, structured auth, cookies, file uploads, and a response download path. Saved requests and variable scopes belong to Phase 3; script persistence, compatibility, and collection runners belong to Phase 4.
+
 Optional self-hosted sync is post-release work. It must not affect local startup or execution.

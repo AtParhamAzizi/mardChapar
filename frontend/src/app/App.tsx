@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, FolderOpen, LayoutGrid, Moon, Plus, Search, Settings as SettingsIcon, Sun } from "lucide-react";
+import { BookOpen, ChevronDown, FolderOpen, LayoutGrid, Moon, Plus, Search, Send, Settings as SettingsIcon, Sun } from "lucide-react";
+import { HttpWorkbench } from "../features/http/HttpWorkbench";
+import { useHttpSessions } from "../features/http/useHttpSessions";
 import { OfflineGuide } from "../features/guide/OfflineGuide";
 import { Settings } from "../features/settings/Settings";
 import { WorkspaceDialog, type DialogAction } from "../features/workspaces/WorkspaceDialog";
@@ -7,6 +9,7 @@ import { WorkspaceOverview } from "../features/workspaces/WorkspaceOverview";
 import { changeWorkspace, errorMessage, loadWorkspaces, type Change, type Snapshot } from "../services/workspaces";
 
 const views = [
+  { id: "http", label: "HTTP client", Icon: Send },
   { id: "overview", label: "Overview", Icon: LayoutGrid },
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
   { id: "guide", label: "Offline guide", Icon: BookOpen },
@@ -16,12 +19,13 @@ type View = (typeof views)[number]["id"];
 
 export function App() {
   const [state, setState] = useState<Snapshot>();
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>("http");
   const [dialog, setDialog] = useState<DialogAction>();
   const [searchRequest, setSearchRequest] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
+  const http = useHttpSessions();
 
   const load = useCallback(async () => {
     if (operation.current) return;
@@ -75,6 +79,7 @@ export function App() {
     setError("");
     try {
       setState(await changeWorkspace(change));
+      if (change.kind === "delete") http.forget(change.id);
       return true;
     } catch (cause) {
       setError(errorMessage(cause));
@@ -137,8 +142,10 @@ export function App() {
       <main className="surface">
         <div className="context-strip"><span>Workspace</span><span aria-hidden="true">/</span><strong>{views.find(({ id }) => id === view)?.label}</strong></div>
         <div className="main-scroll">
-          <div className="content">
+          <div className={view === "http" ? "content content-http" : "content"}>
             {!dialog && error && <p role="alert" className="error">{error}</p>}
+            {view === "http" && <HttpWorkbench key={active.id} session={http.session(active.id)}
+              update={(patch) => http.update(active.id, patch)} send={() => void http.send(active.id)} />}
             {(view === "overview" || view === "workspaces") &&
               <WorkspaceOverview state={state} active={active} busy={busy} openDialog={showDialog} select={select}
                 openGuide={() => setView("guide")} manage={view === "workspaces"} />}
@@ -148,7 +155,7 @@ export function App() {
         </div>
       </main>
 
-      <footer className="status-bar"><span><span className="online-dot" /> Local storage ready</span><span>mardChapar · Foundation</span></footer>
+      <footer className="status-bar"><span><span className="online-dot" /> Local storage ready</span><span>mardChapar</span></footer>
       {dialog && <WorkspaceDialog action={dialog} busy={busy} error={error} onSubmit={mutate}
         onClose={() => { setDialog(undefined); setError(""); }} />}
     </div>

@@ -4,11 +4,13 @@ use serde::Serialize;
 use tauri::State;
 use tokio::sync::OnceCell;
 
+use crate::http::{HttpEngine, HttpInput, HttpOutput};
 use crate::storage::{Store, StoreError, WorkspaceChange, WorkspaceState};
 
 pub struct DesktopState {
     path: PathBuf,
     store: OnceCell<Store>,
+    http: HttpEngine,
 }
 
 impl DesktopState {
@@ -16,6 +18,7 @@ impl DesktopState {
         Self {
             path,
             store: OnceCell::new(),
+            http: HttpEngine::default(),
         }
     }
 
@@ -90,4 +93,12 @@ pub async fn mutate_workspace(
 ) -> Result<DesktopSnapshot, CommandError> {
     let state = desktop.store().await?.mutate(change).await?;
     Ok(DesktopSnapshot::new(state, &desktop))
+}
+
+#[tauri::command]
+pub async fn send_http(
+    desktop: State<'_, DesktopState>,
+    input: HttpInput,
+) -> Result<HttpOutput, CommandError> {
+    Ok(desktop.http.run(input).await)
 }

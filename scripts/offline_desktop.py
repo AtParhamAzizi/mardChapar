@@ -4,7 +4,11 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
+from contextlib import contextmanager
+from http.client import RemoteDisconnected
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -46,7 +50,7 @@ def wait_until(action, description="desktop state"):
 def driver_ready():
     try:
         return request("GET", "/status").get("ready")
-    except URLError:
+    except (URLError, RemoteDisconnected):
         return False
 
 
@@ -95,6 +99,71 @@ class Desktop:
         self.button("Create workspace", "//dialog")
 
 
+class EchoHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.echo()
+
+    def do_GET(self):
+        self.echo()
+
+    def echo(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+        data = json.dumps({
+            "method": self.command, "path": self.path, "body": body,
+            "marker": self.headers.get("X-Demo"),
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@contextmanager
+def echo_server():
+    with ThreadingHTTPServer(("127.0.0.1", 0), EchoHandler) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join(timeout=3)
+
+
+def verify_http(app):
+    with echo_server() as origin:
+        app.heading("HTTP client")
+        app.type('[aria-label="Request URL"]', origin + "/{{route}}")
+        app.button("Pre-request")
+        app.type('[aria-label="Pre-request JavaScript"]', (
+            'mc.setvariable("route", "hello"); mc.setHeader("X-Demo", "loopback"); '
+            'mc.request.method = "POST"; mc.request.bodyMode = "text"; mc.request.body = "payload";'
+        ))
+        app.button("Post-response")
+        app.type('[aria-label="Post-response JavaScript"]', (
+            'mc.test("Echo received", () => mc.response.status === 200 && '
+            'mc.response.json().method === "POST" && mc.response.json().body === "payload"); '
+            'mc.setvariable("from_echo", mc.response.json().marker);'
+        ))
+        app.button("Send")
+        wait_until(lambda: app.find('[aria-label="Response body"]'), "loopback response")
+        assert '"/hello"' in app.js('return document.querySelector("[aria-label=\'Response body\']").textContent')
+        app.button("Tests & logs")
+        wait_until(lambda: app.js("return document.querySelector('.http-tests strong')?.textContent") == "PASS",
+                   "post-response test passing")
+        app.button("Variables")
+        assert "{{from_echo}}" in app.js("return document.querySelector('.http-variables').textContent")
+        app.button("Pre-request")
+        app.type('[aria-label="Pre-request JavaScript"]', 'mc.assert(mc.getvariable("from_echo") === "loopback");', clear=True)
+        app.button("Post-response")
+        app.type('[aria-label="Post-response JavaScript"]', 'mc.test("Chained request", () => mc.response.json().path === "/loopback");', clear=True)
+        app.type('[aria-label="Request URL"]', origin + "/{{from_echo}}", clear=True)
+        app.button("Send")
+        wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSChained request",
+                   "second request using a variable from the first response")
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -103,9 +172,12 @@ def run():
         try:
             wait_until(driver_ready)
             with Desktop() as app:
-                app.heading("Personal")
+                app.heading("HTTP client")
                 assert app.js("return location.protocol") == "tauri:", "Frontend is using a dev server"
                 assert path.is_file()
+                verify_http(app)
+                app.button("Overview")
+                app.heading("Personal")
 
                 app.new_workspace("Offline API")
                 app.heading("Offline API")
@@ -147,6 +219,8 @@ def run():
                 wait_until(lambda: app.js("return getComputedStyle(document.documentElement).colorScheme") == "light")
 
             with Desktop() as app:
+                app.heading("HTTP client")
+                app.button("Overview")
                 app.heading("Offline API v2")
                 assert app.js("return document.documentElement.dataset.theme") == "light"
                 assert app.js("return document.querySelectorAll('select option').length") == 2
@@ -157,7 +231,7 @@ def run():
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: bundled Linux desktop launched and relaunched with loopback only; workspace lifecycle, guide search and theme persisted.")
+    print("PASS: HTTP, JavaScript tests and variable reuse over loopback; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

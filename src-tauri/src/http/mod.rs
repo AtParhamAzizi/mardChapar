@@ -1,0 +1,207 @@
+mod scripts;
+mod transport;
+
+use std::{collections::BTreeMap, time::Duration};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::{OnceCell, Semaphore};
+
+use scripts::{Hook, HookOutput};
+
+type Variables = BTreeMap<String, Value>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestDraft {
+    pub method: String,
+    pub url: String,
+    pub query: Vec<Field>,
+    pub headers: Vec<Field>,
+    pub body: String,
+    pub body_mode: BodyMode,
+    pub timeout_ms: u64,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyMode {
+    None,
+    Text,
+    Json,
+    Xml,
+    Html,
+    Javascript,
+    Form,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpInput {
+    pub request: RequestDraft,
+    pub before: String,
+    pub after: String,
+    pub variables: Variables,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponsePreview {
+    pub status: u16,
+    pub reason: &'static str,
+    pub headers: Vec<Field>,
+    pub body: String,
+    pub truncated: bool,
+    pub binary: bool,
+    pub preview_bytes: usize,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestResult {
+    pub name: String,
+    pub passed: bool,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptReport {
+    pub stage: &'static str,
+    pub logs: Vec<String>,
+    pub tests: Vec<TestResult>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpOutput {
+    pub response: Option<ResponsePreview>,
+    pub variables: Variables,
+    pub reports: Vec<ScriptReport>,
+    pub error: Option<String>,
+}
+
+pub struct HttpEngine {
+    client: OnceCell<reqwest::Client>,
+    slots: Semaphore,
+}
+
+impl Default for HttpEngine {
+    fn default() -> Self {
+        Self {
+            client: OnceCell::new(),
+            slots: Semaphore::new(4),
+        }
+    }
+}
+
+impl HttpEngine {
+    pub async fn run(&self, input: HttpInput) -> HttpOutput {
+        let mut output = HttpOutput {
+            variables: input.variables,
+            ..HttpOutput::default()
+        };
+        if let Err(error) = validate_variables(&output.variables) {
+            output.variables.clear();
+            output.error = Some(error);
+            return output;
+        }
+        let Ok(_slot) = self.slots.try_acquire() else {
+            output.error =
+                Some("Four requests are already running. Try again when one finishes.".into());
+            return output;
+        };
+        if let Err(error) = self
+            .execute(input.request, input.before, input.after, &mut output)
+            .await
+        {
+            output.error = Some(error);
+        }
+        output
+    }
+
+    async fn execute(
+        &self,
+        mut request: RequestDraft,
+        before: String,
+        after: String,
+        output: &mut HttpOutput,
+    ) -> Result<(), String> {
+        transport::check_draft_size(&request)?;
+        if before.len() > scripts::MAX_SCRIPT || after.len() > scripts::MAX_SCRIPT {
+            return Err("Each script must be 64 KiB or smaller.".into());
+        }
+        if !before.trim().is_empty() {
+            let result =
+                scripts::run(Hook::Before, before, &request, &output.variables, None).await?;
+            let updated = output.apply_hook(Hook::Before, result)?;
+            request = updated.ok_or("Pre-request script returned an invalid request.")?;
+        }
+
+        let client = self
+            .client
+            .get_or_try_init(|| async {
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .retry(reqwest::retry::never())
+                    .connect_timeout(Duration::from_secs(10))
+                    .build()
+            })
+            .await
+            .map_err(|_| "Could not initialize the HTTP transport.")?;
+        output.response = Some(transport::send(client, &request, &output.variables).await?);
+        if !after.trim().is_empty() {
+            let result = scripts::run(
+                Hook::After,
+                after,
+                &request,
+                &output.variables,
+                output.response.as_ref(),
+            )
+            .await?;
+            output.apply_hook(Hook::After, result)?;
+        }
+        Ok(())
+    }
+}
+
+impl HttpOutput {
+    fn apply_hook(
+        &mut self,
+        hook: Hook,
+        result: HookOutput,
+    ) -> Result<Option<RequestDraft>, String> {
+        self.reports.push(ScriptReport {
+            stage: hook.label(),
+            logs: result.logs,
+            tests: result.tests,
+        });
+        if let Some(error) = result.error {
+            return Err(format!("{}: {error}", hook.label()));
+        }
+        validate_variables(&result.variables)?;
+        self.variables = result.variables;
+        Ok(result.request)
+    }
+}
+
+fn validate_variables(variables: &Variables) -> Result<(), String> {
+    if variables.len() > 128
+        || variables
+            .keys()
+            .any(|name| name.is_empty() || name.len() > 128 || name.chars().any(char::is_control))
+        || serde_json::to_vec(variables).map_or(true, |data| data.len() > 64 * 1024)
+    {
+        return Err("Keep session variables below 128 entries and 64 KiB total.".into());
+    }
+    Ok(())
+}

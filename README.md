@@ -2,9 +2,27 @@
 
 **Your APIs. Your Workspace. No Internet Required.**
 
-mardChapar is an offline-first API development platform built incrementally. Phase 1 provides a Tauri desktop shell, local workspace creation, selection, rename and removal, local SQLite persistence, and an offline guide. HTTP request execution is Phase 2.
+mardChapar is an offline-first API development platform built incrementally. The desktop opens to the **HTTP client**, where you can send standard or custom HTTP methods, edit query parameters, headers and bodies, inspect responses, and run JavaScript checks.
 
 Switch between **Black Crimson** and **White Crimson** with the toolbar toggle or the previews under **Settings → Liquid Glass**. mardChapar saves your choice locally.
+
+## HTTP and JavaScript
+
+Set the method and URL, configure the request, then click **Send**. For example, use `http://localhost:8080/{{route}}` with this **Pre-request** script:
+
+```js
+mc.setvariable("route", "health");
+mc.setHeader("Accept", "application/json");
+```
+
+Pre-request scripts can edit `mc.request` before the app resolves `{{name}}` in the URL, query, headers and body. In **Post-response**, use `mc.response.status`, `mc.response.header("Content-Type")`, or `mc.response.json()` for a complete JSON response.
+
+```js
+mc.test("Status is OK", () => mc.response.status === 200);
+mc.setvariable("last_status", mc.response.status);
+```
+
+Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Drafts and variables stay in the active workspace for this app session and clear at exit. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
 ## Build and run
 
