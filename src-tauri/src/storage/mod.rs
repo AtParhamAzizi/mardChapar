@@ -1,4 +1,5 @@
 mod collections;
+mod inventory;
 mod workspaces;
 
 use std::{path::Path, time::Duration};

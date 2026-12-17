@@ -1,5 +1,6 @@
 import { Check, Database, Moon, Sun } from "lucide-react";
 import type { Snapshot, Theme } from "../../services/workspaces";
+import { LocalApiSettings } from "./LocalApiSettings";
 
 const palettes = [
   { value: "dark", label: "Black Crimson", Icon: Moon },
@@ -35,6 +36,7 @@ export function Settings({ state, busy, setTheme }: {
         <p>Workspaces and preferences are saved in this SQLite database.</p>
         <code className="local-path">{state.databasePath}</code>
       </div>
+      <LocalApiSettings />
     </section>
   );
 }

@@ -207,6 +207,49 @@ def verify_status_test(app, description):
                "passing assertion in Tests & logs")
 
 
+def verify_local_api(app):
+    app.heading("Settings")
+    assert app.find("#local-api-title"), "The settings page does not contain the Local API card"
+    wait_until(lambda: app.js("return document.querySelector('.setting-api-status')?.textContent") not in (None, "Checking status…"),
+               "Local API status")
+    assert app.js("return document.querySelector('.setting-api-status').textContent") == "Stopped", app.js(
+        "return document.querySelector('#local-api-title').parentElement.innerText"
+    )
+    app.button("Start local API")
+    app.button("Show API key")
+    base_url = app.js("return document.querySelector('.setting-api-fields input').value")
+    key = app.js("""return document.querySelector('input[aria-label="API key"]').value""")
+    assert base_url.startswith("http://127.0.0.1:") and len(key) == 64
+
+    def get(path):
+        with HTTP.open(Request(base_url + path, headers={"X-API-Key": key}), timeout=5) as response:
+            return json.load(response)
+
+    try:
+        HTTP.open(base_url + "/workspaces", timeout=5)
+        raise AssertionError("Local API allowed an unauthenticated request")
+    except HTTPError as error:
+        assert error.code == 401
+        error.close()
+    workspaces = get("/workspaces")["items"]
+    personal = next(workspace["id"] for workspace in workspaces if workspace["name"] == "Personal")
+    collections = get(f"/workspaces/{personal}/collections")["items"]
+    example = next(collection["id"] for collection in collections if collection["name"] == "Getting started")
+    items = get(f"/workspaces/{personal}/collections/{example}/requests")["items"]
+    assert len(items) == 1 and items[0]["name"] == "Local greeting" and items[0]["method"] == "GET"
+    assert set(items[0]) == {"id", "name", "method"}
+
+    app.button("Stop local API")
+    wait_until(lambda: app.js("return document.querySelector('.setting-api-status')?.textContent") == "Stopped")
+    try:
+        get("/workspaces")
+        raise AssertionError("Local API still accepts connections after Stop")
+    except HTTPError:
+        raise
+    except URLError:
+        pass
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -269,6 +312,8 @@ def run():
                 assert app.find('.theme-option[aria-pressed="true"][type="button"] [data-palette="dark"]')
                 app.click('[aria-label="Light theme"]')
                 wait_until(lambda: app.js("return getComputedStyle(document.documentElement).colorScheme") == "light")
+                app.js('document.querySelector("#local-api-title")?.scrollIntoView({block: "center"})')
+                verify_local_api(app)
 
             with Desktop() as app:
                 app.heading("HTTP client")
@@ -291,7 +336,7 @@ def run():
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

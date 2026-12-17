@@ -8,6 +8,7 @@ fn main() {
             "list_collections",
             "load_request",
             "save_request",
+            "local_api",
         ]),
     ))
     .expect("could not generate the Tauri build configuration");

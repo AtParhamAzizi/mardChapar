@@ -6,4 +6,6 @@ The database is ordinary SQLite and inherits the operating system's application 
 
 Interactive JavaScript runs in fresh in-process QuickJS runtimes on background threads, with a 250 ms execution limit, a 16 MiB heap cap, and no direct filesystem, network, or shell functions. Responses are rendered as text. Script output is visible to the author; avoid logging secrets. Process isolation and permission controls are required before adding imported scripts or new script host operations. Importers need resource limits and path containment.
 
+The optional Local API listens on IPv4 loopback after an explicit start in Settings. It checks the exact local Host, rejects browser origins, and requires a randomly generated key held in memory for that run. It returns paginated names, IDs, dates and methods, without saved request contents or credentials. Stopping it closes the listener and invalidates the key.
+
 If you discover a security issue, report it privately to the maintainers rather than posting secrets or a live proof of concept in a public issue.

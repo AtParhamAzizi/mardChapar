@@ -2,6 +2,7 @@ mod commands;
 pub mod http;
 #[cfg(target_os = "linux")]
 mod linux_display;
+pub mod local_api;
 pub mod storage;
 
 use tauri::Manager;
@@ -28,6 +29,7 @@ pub fn run() -> tauri::Result<()> {
             commands::list_collections,
             commands::load_request,
             commands::save_request,
+            commands::local_api,
         ])
         .run(tauri::generate_context!())
 }

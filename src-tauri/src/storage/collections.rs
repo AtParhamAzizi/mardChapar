@@ -13,7 +13,7 @@ pub struct Collection {
     pub requests: Vec<RequestSummary>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestSummary {
     pub id: i64,

@@ -14,4 +14,6 @@ Deliver and test one vertical slice at a time. See [FEATURE_MATRIX.md](FEATURE_M
 
 The first HTTP slice includes a request editor, a bounded response viewer, and local JavaScript hooks. The quick start adds flat collections, reusable saved requests with both hooks, and an insertable status test. Next within Phase 2: cancellation, structured auth, cookies, file uploads, and a response download path. Phase 3 still includes nested folders, persistent variable scopes, history, and exchange formats. Postman scripting compatibility and collection runners remain in Phase 4.
 
+The optional Local API exposes workspace, collection, and saved request metadata to local scripts. It has no write or request execution endpoints.
+
 Optional self-hosted sync is post-release work. It must not affect local startup or execution.

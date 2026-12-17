@@ -194,6 +194,18 @@ h2 { font-size: 1.22rem; }
 .theme-preview[data-palette="light"]::before, .theme-preview[data-palette="light"]::after { background: #fffcfde0; border-color: #ae31504a; }
 .theme-preview[data-palette="light"]::after { background: linear-gradient(125deg, #e3669048, transparent 85%), #fff9; }
 .local-path { display: block; margin-top: 12px; padding: 8px; background: var(--base); border-radius: 5px; overflow-wrap: anywhere; }
+.setting-api-status, .setting-api-fields label { color: var(--muted); }
+.setting-api-fields { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
+.setting-api-fields label { display: grid; width: 100%; gap: 4px; }
+.setting-api-fields input {
+  width: min(100%, 570px);
+  padding: 8px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+}
 .startup { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; }
 .error { padding: 9px 12px; margin: 10px 0; background: var(--danger-bg); color: var(--danger); border-radius: 7px; }
 dialog { margin: auto; width: min(430px, calc(100% - 32px)); padding: 18px; color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: inset 0 1px var(--rim), 0 14px 50px #0005; }

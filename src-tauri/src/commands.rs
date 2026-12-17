@@ -1,18 +1,20 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::sync::OnceCell;
 
 use crate::http::{HttpEngine, HttpInput, HttpOutput};
+use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
     Collection, SaveRequest, SavedRequest, Store, StoreError, WorkspaceChange, WorkspaceState,
 };
 
 pub struct DesktopState {
     path: PathBuf,
-    store: OnceCell<Store>,
+    store: OnceCell<Arc<Store>>,
     http: HttpEngine,
+    local_api: LocalApi,
 }
 
 impl DesktopState {
@@ -21,12 +23,13 @@ impl DesktopState {
             path,
             store: OnceCell::new(),
             http: HttpEngine::default(),
+            local_api: LocalApi::default(),
         }
     }
 
-    async fn store(&self) -> Result<&Store, CommandError> {
+    async fn store(&self) -> Result<&Arc<Store>, CommandError> {
         self.store
-            .get_or_try_init(|| Store::open(&self.path))
+            .get_or_try_init(|| async { Store::open(&self.path).await.map(Arc::new) })
             .await
             .map_err(Into::into)
     }
@@ -150,4 +153,44 @@ pub async fn save_request(
         .await?
         .save_request(workspace_id, input)
         .await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LocalApiAction {
+    Status,
+    Start,
+    Stop,
+}
+
+#[tauri::command]
+pub async fn local_api(
+    desktop: State<'_, DesktopState>,
+    action: LocalApiAction,
+) -> Result<LocalApiStatus, CommandError> {
+    let endpoint = match action {
+        LocalApiAction::Status => desktop.local_api.status().await,
+        LocalApiAction::Start => {
+            let store = Arc::clone(desktop.store().await?);
+            let endpoint = desktop
+                .local_api
+                .start(store)
+                .await
+                .map_err(|error| CommandError {
+                    code: "localApiUnavailable",
+                    message: format!("Could not start the local API: {error}."),
+                })?;
+            Some(endpoint)
+        }
+        LocalApiAction::Stop => {
+            desktop.local_api.stop().await;
+            None
+        }
+    };
+    Ok(LocalApiStatus { endpoint })
+}
+
+#[derive(Serialize)]
+pub struct LocalApiStatus {
+    endpoint: Option<Endpoint>,
 }

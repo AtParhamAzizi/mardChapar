@@ -37,6 +37,10 @@ mc.setvariable("last_status", mc.response.status);
 
 Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
+## Local automation
+
+Go to **Settings → Local API** to start an optional API for listing workspaces, collections, and saved requests. Use the displayed loopback URL and send the session key as `X-API-Key`. See the [Local API reference](docs/local-api.md) for routes, pagination, and a curl example.
+
 ## Build and run
 
 Install a current stable Rust toolchain, Node.js 22+, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. On Debian family systems, development typically requires `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev` and `libayatana-appindicator3-dev`. Fetching build dependencies requires access to package registries or a populated local cache.

@@ -31,6 +31,8 @@ Environments and history will use workspace IDs. Future variable lookup will be 
 
 The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. Unsaved drafts, session variables, responses, and logs stay in memory. The original request template is what gets saved; mutations made by scripts when sending a request do not alter it. Process isolation, explicit host call permissions, and collection execution remain follow-up work.
 
+The optional Local API is an HTTP/1 listener owned by desktop state. It binds IPv4 loopback on an assigned port, authenticates with an in-memory key, and limits simultaneous connections and their duration. Its read queries use workspace and collection IDs plus keyset pagination; the listener never reads request templates.
+
 Importers will parse into validated intermediate types and report unsupported constructs before a transactional commit. Format adapters must retain source data when needed to avoid silent loss. Use a versioned logical format for workspace sharing and a separate consistent snapshot for database backup.
 
 ## Main risks

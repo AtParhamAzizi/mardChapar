@@ -1,5 +1,16 @@
 export const articles = [
   {
+    title: "List workspace data through the Local API",
+    summary: "Read workspace, collection, and saved request names from a local script.",
+    steps: [
+      "In Settings → Local API, click Start local API and Show API key.",
+      "Send GET to the displayed Base URL plus /workspaces. Set the X-API-Key header to the displayed key.",
+      "To list collections, send GET /workspaces/{workspaceId}/collections. To list requests in one collection, append /{collectionId}/requests to that path.",
+      "To read another page, add ?after= followed by the nextAfter value. When nextAfter is null, you have reached the end.",
+    ],
+    example: "The API only listens on this device. Click Stop local API to close it and invalidate the key.",
+  },
+  {
     title: "Quick start: Send, save, and test a request",
     summary: "Send a local GET request, create a collection, and save a JavaScript test.",
     steps: [
