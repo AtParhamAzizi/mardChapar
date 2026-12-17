@@ -6,6 +6,12 @@ use crate::storage::{AnalyticsRange, CallTotals, Store, StoreError};
 
 use super::routes::{error, integer, json as reply_json, resource_id};
 
+mod metadata;
+pub(super) use metadata::reply as metadata_reply;
+
+const RESOURCE: &str = "workspace";
+const DEFAULT_VIEW: &str = "summary";
+
 #[derive(Clone, Copy)]
 enum Report {
     Calls,
@@ -14,8 +20,20 @@ enum Report {
     SuccessRate,
 }
 
-struct Filters {
+struct View {
+    name: &'static str,
     report: Report,
+    columns: &'static [Column],
+}
+
+struct Metric {
+    name: &'static str,
+    description: &'static str,
+    views: &'static [View],
+}
+
+struct Filters {
+    view: &'static View,
     workspace: Option<i64>,
     range: AnalyticsRange,
     limit: usize,
@@ -35,19 +53,17 @@ impl Filters {
                 return None;
             }
         }
-        if fields.remove("resource")? != "workspace" {
+        if fields.remove("resource")? != RESOURCE {
             return None;
         }
-        let report = match (
-            fields.remove("metrics")?,
-            fields.remove("view").unwrap_or("summary"),
-        ) {
-            ("api_calls", "summary") => Report::Calls,
-            ("api_calls", "trend") => Report::DailyCalls,
-            ("response_status", "summary") => Report::ResponseStatus,
-            ("success_rate", "summary") => Report::SuccessRate,
-            _ => return None,
-        };
+        let metric = fields.remove("metrics")?;
+        let view = fields.remove("view").unwrap_or(DEFAULT_VIEW);
+        let view = METRICS
+            .iter()
+            .find(|entry| entry.name == metric)?
+            .views
+            .iter()
+            .find(|entry| entry.name == view)?;
         let workspace = match fields.remove("workspaceId") {
             Some(id) => Some(resource_id(id)?),
             None => None,
@@ -56,7 +72,7 @@ impl Filters {
         let limit = integer(fields.remove("limit").unwrap_or("100"))?;
         let offset = usize::try_from(integer(fields.remove("offset").unwrap_or("0"))?).ok()?;
         (1..=100).contains(&limit).then_some(Self {
-            report,
+            view,
             workspace,
             range,
             limit: limit as usize,
@@ -85,49 +101,20 @@ const DURATION: Column = Column {
     kind: "NUMBER",
 };
 
-async fn report(
-    store: &Store,
-    filters: &Filters,
-) -> Result<(&'static [Column], Vec<Vec<Value>>), StoreError> {
-    let Filters {
-        workspace,
-        range,
-        report,
-        ..
-    } = *filters;
-    match report {
-        Report::Calls => {
-            let CallTotals {
-                calls,
-                transport_errors,
-                average_duration_ms,
-                ..
-            } = store.analytics_totals(workspace, range).await?;
-            Ok((
-                &[CALLS, ERRORS, DURATION],
-                vec![vec![
-                    json!(calls),
-                    json!(transport_errors),
-                    json!(average_duration_ms),
-                ]],
-            ))
-        }
-        Report::DailyCalls => {
-            let rows = store
-                .analytics_days(workspace, range)
-                .await?
-                .into_iter()
-                .map(|day| {
-                    vec![
-                        json!(day.day),
-                        json!(day.calls),
-                        json!(day.transport_errors),
-                        json!(day.average_duration_ms),
-                    ]
-                })
-                .collect();
-            Ok((
-                &[
+const METRICS: &[Metric] = &[
+    Metric {
+        name: "api_calls",
+        description: "Request counts, transport errors, and average duration, in total or by UTC day.",
+        views: &[
+            View {
+                name: DEFAULT_VIEW,
+                report: Report::Calls,
+                columns: &[CALLS, ERRORS, DURATION],
+            },
+            View {
+                name: "trend",
+                report: Report::DailyCalls,
+                columns: &[
                     Column {
                         name: "date",
                         kind: "DATE",
@@ -136,47 +123,92 @@ async fn report(
                     ERRORS,
                     DURATION,
                 ],
-                rows,
-            ))
+            },
+        ],
+    },
+    Metric {
+        name: "response_status",
+        description: "Request counts by HTTP response status, excluding transport errors.",
+        views: &[View {
+            name: DEFAULT_VIEW,
+            report: Report::ResponseStatus,
+            columns: &[
+                Column {
+                    name: "response_status",
+                    kind: "INTEGER",
+                },
+                CALLS,
+            ],
+        }],
+    },
+    Metric {
+        name: "success_rate",
+        description: "Percentage of request attempts that returned a 2xx response.",
+        views: &[View {
+            name: DEFAULT_VIEW,
+            report: Report::SuccessRate,
+            columns: &[
+                CALLS,
+                Column {
+                    name: "successful_calls",
+                    kind: "INTEGER",
+                },
+                Column {
+                    name: "success_rate",
+                    kind: "NUMBER",
+                },
+            ],
+        }],
+    },
+];
+
+async fn report(store: &Store, filters: &Filters) -> Result<Vec<Vec<Value>>, StoreError> {
+    let Filters {
+        workspace,
+        range,
+        view,
+        ..
+    } = *filters;
+    match view.report {
+        Report::Calls => {
+            let CallTotals {
+                calls,
+                transport_errors,
+                average_duration_ms,
+                ..
+            } = store.analytics_totals(workspace, range).await?;
+            Ok(vec![vec![
+                json!(calls),
+                json!(transport_errors),
+                json!(average_duration_ms),
+            ]])
         }
-        Report::ResponseStatus => {
-            let rows = store
-                .analytics_statuses(workspace, range)
-                .await?
-                .into_iter()
-                .map(|entry| vec![json!(entry.status), json!(entry.calls)])
-                .collect();
-            Ok((
-                &[
-                    Column {
-                        name: "response_status",
-                        kind: "INTEGER",
-                    },
-                    CALLS,
-                ],
-                rows,
-            ))
-        }
+        Report::DailyCalls => Ok(store
+            .analytics_days(workspace, range)
+            .await?
+            .into_iter()
+            .map(|day| {
+                vec![
+                    json!(day.day),
+                    json!(day.calls),
+                    json!(day.transport_errors),
+                    json!(day.average_duration_ms),
+                ]
+            })
+            .collect()),
+        Report::ResponseStatus => Ok(store
+            .analytics_statuses(workspace, range)
+            .await?
+            .into_iter()
+            .map(|entry| vec![json!(entry.status), json!(entry.calls)])
+            .collect()),
         Report::SuccessRate => {
             let totals = store.analytics_totals(workspace, range).await?;
-            Ok((
-                &[
-                    CALLS,
-                    Column {
-                        name: "successful_calls",
-                        kind: "INTEGER",
-                    },
-                    Column {
-                        name: "success_rate",
-                        kind: "NUMBER",
-                    },
-                ],
-                vec![vec![
-                    json!(totals.calls),
-                    json!(totals.successful_calls),
-                    json!(totals.success_rate()),
-                ]],
-            ))
+            Ok(vec![vec![
+                json!(totals.calls),
+                json!(totals.successful_calls),
+                json!(totals.success_rate()),
+            ]])
         }
     }
 }
@@ -190,19 +222,16 @@ pub(super) async fn reply(query: Option<&str>, store: &Store) -> super::routes::
         );
     };
     match report(store, &filters).await {
-        Ok((columns, rows)) => {
+        Ok(rows) => {
             let total = rows.len();
             let rows = rows
                 .into_iter()
                 .skip(filters.offset)
                 .take(filters.limit)
                 .collect::<Vec<_>>();
-            let view = match filters.report {
-                Report::DailyCalls => "trend",
-                _ => "summary",
-            };
+            let view = filters.view.name;
             let table = json!({
-                "schema": {"columns":columns}, "rows":rows,
+                "schema": {"columns":filters.view.columns}, "rows":rows,
                 "pagination":{"total":total,"limit":filters.limit,"offset":filters.offset,"has_more":filters.offset.saturating_add(rows.len()) < total}
             });
             reply_json(StatusCode::OK, &json!({"data":{(view):table}}))

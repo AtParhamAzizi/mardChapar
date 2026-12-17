@@ -5,6 +5,7 @@ export const articles = [
     steps: [
       "Choose a workspace, open Analytics, and click Start recording.",
       "Send HTTP requests, then return to Analytics. Pick a time range to review calls and status codes.",
+      "In Settings → Local API, start the server. Send GET /analytics-metadata?include=parameters,response to the displayed base URL with the current X-API-Key to discover reports and their schemas.",
       "To read the report through the Local API, send GET /analytics?resource=workspace&metrics=api_calls with the current X-API-Key.",
       "Use Stop recording to pause collection or Clear analytics to remove the workspace’s totals.",
     ],

@@ -34,7 +34,7 @@ export function LocalApiSettings() {
   return (
     <div className="setting-card" aria-labelledby="local-api-title">
       <h2 className="flex items-center gap-2" id="local-api-title"><Network size={17} aria-hidden="true" /> Local API</h2>
-      <p>List workspaces, collections, and saved requests from scripts on this device.</p>
+      <p>Read workspace, collection, request, and analytics data from scripts on this device.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <span className="setting-api-status" role="status">{endpoint ? "Running on loopback" : endpoint === null ? "Stopped" : error ? "Status unavailable" : "Checking status…"}</span>
@@ -49,7 +49,7 @@ export function LocalApiSettings() {
           placeholder={reveal ? undefined : "Hidden"} readOnly aria-label="API key" spellCheck={false} autoComplete="off" /></label>
         <button className="button self-start" type="button" aria-pressed={reveal} disabled={busy}
           onClick={() => setReveal(!reveal)}>{reveal ? "Hide API key" : "Show API key"}</button>
-        <p>Try <code>GET /workspaces</code> from the base URL with the <code>X-API-Key</code> header. The key changes each time the API starts.</p>
+        <p>Use the <code>X-API-Key</code> header with <code>GET /workspaces</code> to list workspaces or <code>GET /analytics-metadata</code> to discover analytics reports. The key changes each time the API starts.</p>
       </div>}
     </div>
   );

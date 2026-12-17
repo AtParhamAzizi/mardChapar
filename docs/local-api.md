@@ -1,6 +1,6 @@
 # Local API reference
 
-The mardChapar Local API lets scripts read workspace, collection, and saved request metadata. It follows the API key and JSON conventions of the [Postman API reference](https://learning.postman.com/api-docs/api-reference) and uses mardChapar's local resource IDs.
+The mardChapar Local API lets local clients read workspace, collection, and saved request metadata, plus aggregate request analytics. It follows the API key and JSON conventions of the [Postman API reference](https://learning.postman.com/api-docs/api-reference) and uses mardChapar's local resource IDs.
 
 ## Start and authenticate
 
@@ -15,7 +15,7 @@ curl --noproxy 127.0.0.1 --header "X-API-Key: $API_KEY" "$BASE_URL/workspaces?li
 unset API_KEY
 ```
 
-The API starts disabled. Stopping it or closing mardChapar ends access. Each start generates a new key. A key grants read access to the metadata of all local workspaces.
+The API starts disabled. Stopping it or closing mardChapar ends access. Each start generates a new key. A key grants read access to the metadata and aggregate analytics of all local workspaces.
 
 ## Endpoints
 
@@ -35,7 +35,19 @@ Successful responses contain `items` sorted by ascending numeric ID, and `nextAf
 
 Malformed IDs or pagination return `400`; missing or invalid keys return `401`; disallowed hosts and browser origins return `403`; missing resources return `404`; and methods other than GET return `405`. Application errors include an `error` object with `code` and `message`.
 
-The API exposes metadata only. Saved URLs, headers, bodies, scripts, responses, variables and credentials are outside its scope. It does not execute requests or modify the database.
+Saved URLs, headers, bodies, scripts, response contents, variables and credentials are outside the API's scope. The API does not execute requests or modify the database.
+
+## Analytics metadata
+
+`GET /analytics-metadata` adapts the [Postman analytics catalog](https://learning.postman.com/api-docs/api-reference/analytics/get-analytics-metadata) to local reports. It lists the available resources and metrics under `data.resources`. It requires the same `X-API-Key` header as the reports and works even when recording is off or no reports contain data.
+
+| Query parameter | Effect |
+| --- | --- |
+| `resources` | Comma-separated resource names. The local catalog supports `workspace`. |
+| `metrics` | Comma-separated metric names: `api_calls`, `response_status`, and `success_rate`. |
+| `include` | `parameters` adds accepted views, filters, and pagination; `response` adds column names and types under `response.<view>.schema.columns`. Use both for full details. |
+
+For example, append `/analytics-metadata?resources=workspace&metrics=api_calls&include=parameters,response` to the displayed base URL. Use the returned metric and view names to call `GET /analytics`. Filters combine, and no matches produce an empty `data.resources` list. Invalid queries, including unknown include values, return `400`.
 
 ## Request analytics
 

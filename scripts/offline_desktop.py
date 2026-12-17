@@ -239,7 +239,13 @@ def verify_local_api(app):
     items = get(f"/workspaces/{personal}/collections/{example}/requests")["items"]
     assert len(items) == 1 and items[0]["name"] == "Local greeting" and items[0]["method"] == "GET"
     assert set(items[0]) == {"id", "name", "method"}
+    metadata = get("/analytics-metadata?resources=workspace&metrics=api_calls&include=parameters%2Cresponse")
+    resource, = metadata["data"]["resources"]
+    metric, = resource["metrics"]
+    assert resource["resource"] == "workspace" and metric["metric"] == "api_calls"
+    assert metric["parameters"]["view"]["allowed_values"] == ["summary", "trend"]
     analytics = get(f"/analytics?resource=workspace&metrics=api_calls&workspaceId={personal}")["data"]["summary"]
+    assert analytics["schema"] == metric["response"]["summary"]["schema"]
     assert analytics["rows"][0][0:2] == [4, 0], analytics
 
     app.button("Stop local API")
@@ -331,6 +337,12 @@ def run():
                     == "Quick start: Send, save, and test a request",
                     "bundled quick start guide",
                 )
+                app.type('input[type="search"]', "analytics-metadata", clear=True)
+                wait_until(
+                    lambda: app.js("return document.querySelector('summary strong')?.textContent")
+                    == "Measure local request activity",
+                    "bundled analytics metadata guide",
+                )
 
                 app.button("Settings")
                 app.button("White Crimson")
@@ -365,7 +377,7 @@ def run():
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API and analytics; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API, analytics and metadata; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

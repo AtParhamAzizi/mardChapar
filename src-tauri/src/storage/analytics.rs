@@ -18,14 +18,17 @@ pub enum AnalyticsRange {
 }
 
 impl AnalyticsRange {
+    pub(crate) const SUPPORTED: [(&'static str, Self); 4] = [
+        ("last_7_days", Self::Last7Days),
+        ("last_30_days", Self::Last30Days),
+        ("last_180_days", Self::Last180Days),
+        ("last_1_year", Self::Last1Year),
+    ];
+
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "last_7_days" => Some(Self::Last7Days),
-            "last_30_days" => Some(Self::Last30Days),
-            "last_180_days" => Some(Self::Last180Days),
-            "last_1_year" => Some(Self::Last1Year),
-            _ => None,
-        }
+        Self::SUPPORTED
+            .into_iter()
+            .find_map(|(name, range)| (name == value).then_some(range))
     }
 
     fn start_modifier(self) -> &'static str {

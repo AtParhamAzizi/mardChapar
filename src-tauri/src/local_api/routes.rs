@@ -64,8 +64,10 @@ pub(super) async fn reply(
             "GET requests must not include a body.",
         );
     }
-    if request.uri().path() == "/v1/analytics" {
-        return super::analytics::reply(request.uri().query(), store).await;
+    match request.uri().path() {
+        "/v1/analytics" => return super::analytics::reply(request.uri().query(), store).await,
+        "/v1/analytics-metadata" => return super::analytics::metadata_reply(request.uri().query()),
+        _ => {}
     }
     let Some((after, limit)) = pagination(request.uri().query()) else {
         return error(
