@@ -5,7 +5,9 @@ use tauri::State;
 use tokio::sync::OnceCell;
 
 use crate::http::{HttpEngine, HttpInput, HttpOutput};
-use crate::storage::{Store, StoreError, WorkspaceChange, WorkspaceState};
+use crate::storage::{
+    Collection, SaveRequest, SavedRequest, Store, StoreError, WorkspaceChange, WorkspaceState,
+};
 
 pub struct DesktopState {
     path: PathBuf,
@@ -61,10 +63,19 @@ impl From<StoreError> for CommandError {
             StoreError::DuplicateName => "duplicateName",
             StoreError::MissingWorkspace => "missingWorkspace",
             StoreError::LastWorkspace => "lastWorkspace",
-            StoreError::Database(_) | StoreError::Migration(_) | StoreError::Directory(_) => {
+            StoreError::InvalidLibraryName => "invalidLibraryName",
+            StoreError::DuplicateCollection => "duplicateCollection",
+            StoreError::MissingCollection => "missingCollection",
+            StoreError::MissingRequest => "missingRequest",
+            StoreError::InvalidRequest(_) => "invalidRequest",
+            StoreError::Database(_)
+            | StoreError::Migration(_)
+            | StoreError::Directory(_)
+            | StoreError::RequestData(_) => {
                 let category = match &error {
                     StoreError::Database(_) => "sqlite",
                     StoreError::Migration(_) => "migration",
+                    StoreError::RequestData(_) => "request format",
                     _ => "directory",
                 };
                 tracing::error!(category, "local workspace storage failed");
@@ -101,4 +112,42 @@ pub async fn send_http(
     input: HttpInput,
 ) -> Result<HttpOutput, CommandError> {
     Ok(desktop.http.run(input).await)
+}
+
+#[tauri::command]
+pub async fn list_collections(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+) -> Result<Vec<Collection>, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .list_collections(workspace_id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn load_request(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    id: i64,
+) -> Result<SavedRequest, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .load_request(workspace_id, id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn save_request(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    input: SaveRequest,
+) -> Result<SavedRequest, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .save_request(workspace_id, input)
+        .await?)
 }

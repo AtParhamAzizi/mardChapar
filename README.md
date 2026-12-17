@@ -6,6 +6,19 @@ mardChapar is an offline-first API development platform built incrementally. The
 
 Switch between **Black Crimson** and **White Crimson** with the toolbar toggle or the previews under **Settings → Liquid Glass**. mardChapar saves your choice locally.
 
+## Quick start: Send, save, and test
+
+This walkthrough adapts the [Postman quick start](https://learning.postman.com/docs/getting-started/quick-start/) to a local server. Run this from the project directory and leave it running:
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
+```
+
+1. In **HTTP client**, choose **New request**. Send a **GET** request to `http://127.0.0.1:8765/quick-start.json`. Look for **200 OK** and a JSON message in the response.
+2. Click **Save request**. Enter **Local greeting**, select **New collection**, and name it **Getting started**. Click **Save request** in the dialog.
+3. In **Post-response**, click **Insert status 200 test**. Click **Send**, then look for **PASS** under **Tests & logs**. Save again to keep the script.
+4. Open **Collections → Getting started → Local greeting** to reopen the saved request. This works after restarting the app, too.
+
 ## HTTP and JavaScript
 
 Set the method and URL, configure the request, then click **Send**. For example, use `http://localhost:8080/{{route}}` with this **Pre-request** script:
@@ -22,7 +35,7 @@ mc.test("Status is OK", () => mc.response.status === 200);
 mc.setvariable("last_status", mc.response.status);
 ```
 
-Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Drafts and variables stay in the active workspace for this app session and clear at exit. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
+Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
 ## Build and run
 

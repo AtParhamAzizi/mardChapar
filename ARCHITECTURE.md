@@ -25,9 +25,11 @@ mardChapar is a local desktop application. Tauri embeds the compiled React UI, a
 
 The interactive HTTP engine uses Tokio and Reqwest with Rustls. Before the send, it applies the pre-request hook and resolves session templates into a validated request. Rust reads a bounded response preview and executes the post-response hook before returning metadata and script results over IPC. Streamed files and cancellation remain follow-up work.
 
-Collections, environments, and history will be stored under workspace IDs. Repositories and integration tests must bind that ID in every workspace-scoped read or write. Variable lookup will be deterministic: local/script → iteration → request → folder (nearest first) → environment → collection → global. Unresolved names surface as validation errors; secrets resolve through a credential service.
+Collections and saved request templates use SQLite. Collection names are unique within a workspace. Creating a collection from Save and writing the request share a transaction. The collection listing returns names and methods without loading template contents; opening a request fetches its full configuration and hooks. Reads and writes bind the workspace ID, and a composite foreign key enforces that saved requests and collections have the same workspace.
 
-The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. The frontend keeps each workspace's draft and session variables in memory. Process isolation, explicit host call permissions, and collection execution remain follow-up work.
+Environments and history will use workspace IDs. Future variable lookup will be deterministic: local/script → iteration → request → folder (nearest first) → environment → collection → global. Unresolved names surface as validation errors; secrets will resolve through a credential service.
+
+The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. Unsaved drafts, session variables, responses, and logs stay in memory. The original request template is what gets saved; mutations made by scripts when sending a request do not alter it. Process isolation, explicit host call permissions, and collection execution remain follow-up work.
 
 Importers will parse into validated intermediate types and report unsupported constructs before a transactional commit. Format adapters must retain source data when needed to avoid silent loss. Use a versioned logical format for workspace sharing and a separate consistent snapshot for database backup.
 

@@ -1,3 +1,4 @@
+mod collections;
 mod workspaces;
 
 use std::{path::Path, time::Duration};
@@ -7,6 +8,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use collections::{Collection, CollectionTarget, RequestTemplate, SaveRequest, SavedRequest};
 pub use workspaces::{Theme, Workspace, WorkspaceChange, WorkspaceState};
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
@@ -21,6 +23,18 @@ pub enum StoreError {
     MissingWorkspace,
     #[error("Keep at least one workspace.")]
     LastWorkspace,
+    #[error("Use a collection or request name of 1 to 80 characters without control characters.")]
+    InvalidLibraryName,
+    #[error("A collection with that name already exists in this workspace.")]
+    DuplicateCollection,
+    #[error("That collection is unavailable in this workspace.")]
+    MissingCollection,
+    #[error("That saved request is unavailable in this workspace.")]
+    MissingRequest,
+    #[error("{0}")]
+    InvalidRequest(String),
+    #[error("Could not read or write the saved request format.")]
+    RequestData(#[source] serde_json::Error),
     #[error("Could not access the local workspace database.")]
     Database(#[from] sqlx::Error),
     #[error("Could not apply the database migrations. Your existing data was kept.")]

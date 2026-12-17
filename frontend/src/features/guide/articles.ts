@@ -1,5 +1,17 @@
 export const articles = [
   {
+    title: "Quick start: Send, save, and test a request",
+    summary: "Send a local GET request, create a collection, and save a JavaScript test.",
+    steps: [
+      "From the project directory, run: python3 -m http.server 8765 --bind 127.0.0.1 --directory examples",
+      "In HTTP client, choose New request. Select GET, enter http://127.0.0.1:8765/quick-start.json, and click Send. The response should show 200 OK and a JSON message.",
+      "Click Save request. Name the request Local greeting, choose New collection, and name it Getting started. Click Save request in the dialog.",
+      "Open Post-response, choose Insert status 200 test, then click Send. Check for PASS under Tests & logs. Click Save request again to keep the script.",
+      "Reopen the request from Collections → Getting started. Send it again to rerun the saved test.",
+    ],
+    example: "Leave the example server running while you send requests. The collection and test stay on this device.",
+  },
+  {
     title: "Send and test an HTTP request",
     summary: "Use the HTTP client and JavaScript hooks with a reachable API.",
     steps: [

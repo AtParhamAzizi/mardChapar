@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { SavedRequest } from "../../services/collections";
 import { sendHttp, type HttpInput, type HttpOutput } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
 
@@ -6,6 +7,7 @@ export type HttpSession = HttpInput & {
   sending: boolean;
   output: HttpOutput | null;
   error: string;
+  saved?: SavedRequest;
 };
 
 const empty: HttpSession = {
@@ -17,6 +19,11 @@ const empty: HttpSession = {
   output: null,
   error: "",
 };
+
+export function hasDraftEdits(session: HttpSession) {
+  const baseline = session.saved?.content ?? empty;
+  return session.request !== baseline.request || session.before !== baseline.before || session.after !== baseline.after;
+}
 
 export function useHttpSessions() {
   const [sessions, setSessions] = useState<Record<number, HttpSession>>({});
@@ -33,6 +40,12 @@ export function useHttpSessions() {
       delete next[id];
       return next;
     });
+  };
+
+  const setDraft = (id: number, saved?: SavedRequest) => {
+    if (running.current.has(id)) return;
+    const { request, before, after } = saved?.content ?? empty;
+    update(id, { request, before, after, saved, output: null, error: "" });
   };
 
   const send = async (id: number) => {
@@ -52,5 +65,5 @@ export function useHttpSessions() {
     }
   };
 
-  return { session: (id: number) => sessions[id] ?? empty, update, send, forget };
+  return { session: (id: number) => sessions[id] ?? empty, update, send, forget, setDraft };
 }

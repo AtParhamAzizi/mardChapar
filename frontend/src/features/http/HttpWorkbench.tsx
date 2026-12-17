@@ -1,9 +1,9 @@
-import { Send, Terminal } from "lucide-react";
+import { Plus, Save, Send, Terminal } from "lucide-react";
 import { useState } from "react";
 import type { BodyMode, RequestDraft } from "../../services/http";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
-import type { HttpSession } from "./useHttpSessions";
+import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 
 const standardMethods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE"];
@@ -12,11 +12,15 @@ const bodyModes: [BodyMode, string][] = [
   ["javascript", "JavaScript"], ["form", "URL-encoded"],
 ];
 const sections = ["Query", "Headers", "Body", "Pre-request", "Post-response", "Variables"] as const;
+const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
-export function HttpWorkbench({ session, update, send }: {
+export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
   session: HttpSession;
   update: (patch: Partial<HttpSession>) => void;
   send: () => void;
+  onNew: () => void;
+  onSave: () => void;
+  busy: boolean;
 }) {
   const [section, setSection] = useState<(typeof sections)[number]>("Query");
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
@@ -30,8 +34,19 @@ export function HttpWorkbench({ session, update, send }: {
       <div className="section-heading">
         <div><div className="eyebrow http-eyebrow">REQUEST LAB</div><h1>HTTP client</h1>
           <p>Build requests, inspect responses, and test them with JavaScript.</p></div>
+        <div className="http-workbench-actions">
+          <button className="button" type="button" disabled={sending || busy} onClick={onNew}>
+            <Plus size={16} aria-hidden="true" /> New request
+          </button>
+          <button className="button" type="button" disabled={sending || busy || !request.url.trim()} onClick={onSave}>
+            <Save size={16} aria-hidden="true" /> Save request
+          </button>
+        </div>
       </div>
       <section className="http-card" aria-label="HTTP request">
+        {session.saved && <p className="http-saved-label">
+          <strong>{session.saved.name}</strong> · {hasDraftEdits(session) ? "Unsaved edits" : "Saved locally"}
+        </p>}
         <form className="http-send" onSubmit={(event) => { event.preventDefault(); send(); }}>
           <select className="http-input http-method" aria-label="HTTP method" value={custom ? "custom" : request.method}
             disabled={sending} onChange={(event) => {
@@ -81,6 +96,11 @@ export function HttpWorkbench({ session, update, send }: {
               value={isBefore ? before : after} onChange={(event) => update(isBefore ? { before: event.target.value } : { after: event.target.value })}
               placeholder={isBefore ? 'mc.setvariable("name", "Ada");' : 'mc.test("Status is 200", () => mc.response.status === 200);'}
               spellCheck={false} maxLength={65536} disabled={sending} />
+            {!isBefore && <button className="button self-start" type="button"
+              disabled={sending || after.includes(statusTest) || after.length + statusTest.length + 2 > 65536}
+              onClick={() => update({ after: after.trim() ? `${after}\n\n${statusTest}` : statusTest })}>
+              Insert status 200 test
+            </button>}
           </div>
         )}
         {section === "Variables" && (

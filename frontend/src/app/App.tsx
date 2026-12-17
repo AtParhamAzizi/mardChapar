@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, FolderOpen, LayoutGrid, Moon, Plus, Search, Send, Settings as SettingsIcon, Sun } from "lucide-react";
-import { HttpWorkbench } from "../features/http/HttpWorkbench";
+import { BookOpen, ChevronDown, FolderClosed, FolderOpen, LayoutGrid, Moon, Plus, Search, Send, Settings as SettingsIcon, Sun } from "lucide-react";
+import { HttpWorkspace } from "../features/http/HttpWorkspace";
 import { useHttpSessions } from "../features/http/useHttpSessions";
 import { OfflineGuide } from "../features/guide/OfflineGuide";
 import { Settings } from "../features/settings/Settings";
@@ -10,6 +10,7 @@ import { changeWorkspace, errorMessage, loadWorkspaces, type Change, type Snapsh
 
 const views = [
   { id: "http", label: "HTTP client", Icon: Send },
+  { id: "collections", label: "Collections", Icon: FolderClosed },
   { id: "overview", label: "Overview", Icon: LayoutGrid },
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
   { id: "guide", label: "Offline guide", Icon: BookOpen },
@@ -59,6 +60,7 @@ export function App() {
     if (!state || dialog || busy) return;
     function shortcut(event: KeyboardEvent) {
       if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat) return;
+      if (document.querySelector("dialog[open]")) return;
       const key = event.key.toLowerCase();
       if (key === "k" && !event.shiftKey) {
         event.preventDefault();
@@ -144,7 +146,9 @@ export function App() {
         <div className="main-scroll">
           <div className={view === "http" ? "content content-http" : "content"}>
             {!dialog && error && <p role="alert" className="error">{error}</p>}
-            {view === "http" && <HttpWorkbench key={active.id} session={http.session(active.id)}
+            {(view === "http" || view === "collections") && <HttpWorkspace key={active.id}
+              workspaceId={active.id} showLibrary={view === "collections"} showEditor={() => setView("http")}
+              session={http.session(active.id)} setDraft={(saved) => http.setDraft(active.id, saved)}
               update={(patch) => http.update(active.id, patch)} send={() => void http.send(active.id)} />}
             {(view === "overview" || view === "workspaces") &&
               <WorkspaceOverview state={state} active={active} busy={busy} openDialog={showDialog} select={select}

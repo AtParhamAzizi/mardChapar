@@ -1,5 +1,8 @@
 mod scripts;
+mod templates;
 mod transport;
+
+pub(crate) use templates::validate_template;
 
 use std::{collections::BTreeMap, time::Duration};
 

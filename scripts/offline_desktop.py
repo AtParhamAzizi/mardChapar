@@ -164,11 +164,56 @@ def verify_http(app):
                    "second request using a variable from the first response")
 
 
+def save_quick_start(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    app.type('[aria-label="Request URL"]', origin + "/getting-started")
+    app.button("Send")
+    wait_until(lambda: app.find('[aria-label="Response body"]'), "first quick start response")
+    app.button("Save request")
+    app.type('dialog input[name="request-name"]', "Local greeting")
+    app.type('dialog input[name="collection-name"]', "Getting started")
+    app.button("Save request", "//dialog")
+    wait_until(lambda: app.js("return document.querySelector('.http-saved-label')?.textContent") == "Local greeting · Saved locally")
+    app.button("Post-response")
+    app.button("Insert status 200 test")
+    app.button("Send")
+    verify_status_test(app, "inserted status test passing")
+    app.button("Save request")
+    app.button("Save request", "//dialog")
+    wait_until(lambda: app.js("return document.querySelector('.http-saved-label')?.textContent") == "Local greeting · Saved locally")
+
+
+def reopen_quick_start(app, origin):
+    app.button("Collections")
+    app.heading("Collections")
+    wait_until(lambda: app.js("return document.querySelector('.collection-name')?.textContent") == "Getting started")
+    app.click('[aria-label="Open Local greeting"]')
+    app.heading("HTTP client")
+    assert app.js("""return document.querySelector('[aria-label="Request URL"]').value""") == origin + "/getting-started"
+    app.button("Post-response")
+    assert 'mc.test("Status is 200"' in app.js("""return document.querySelector('[aria-label="Post-response JavaScript"]').value""")
+    app.button("Send")
+    verify_status_test(app, "saved status test passing after relaunch")
+
+
+def verify_status_test(app, description):
+    wait_until(lambda: "1/1 tests passed" in (
+        app.js("return document.querySelector('.http-response-meta')?.textContent") or ""
+    ), description)
+    app.js("""document.querySelector('[aria-label="Response sections"]').scrollIntoView({block: "center"})""")
+    app.button("Tests & logs")
+    wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSStatus is 200",
+               "passing assertion in Tests & logs")
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
     assert not path.exists()
-    with subprocess.Popen(["tauri-driver"], env={**os.environ, "TAURI_WEBVIEW_AUTOMATION": "true"}) as driver:
+    with echo_server() as origin, subprocess.Popen(
+        ["tauri-driver"], env={**os.environ, "TAURI_WEBVIEW_AUTOMATION": "true"}
+    ) as driver:
         try:
             wait_until(driver_ready)
             with Desktop() as app:
@@ -176,6 +221,7 @@ def run():
                 assert app.js("return location.protocol") == "tauri:", "Frontend is using a dev server"
                 assert path.is_file()
                 verify_http(app)
+                save_quick_start(app, origin)
                 app.button("Overview")
                 app.heading("Personal")
 
@@ -208,6 +254,12 @@ def run():
                 assert app.js("return document.querySelector('summary strong').textContent") == "Find your local data"
                 app.click("details summary")
                 assert app.js("return document.querySelector('details').open")
+                app.type('input[type="search"]', "Quick start", clear=True)
+                wait_until(
+                    lambda: app.js("return document.querySelector('summary strong')?.textContent")
+                    == "Quick start: Send, save, and test a request",
+                    "bundled quick start guide",
+                )
 
                 app.button("Settings")
                 app.button("White Crimson")
@@ -225,13 +277,21 @@ def run():
                 assert app.js("return document.documentElement.dataset.theme") == "light"
                 assert app.js("return document.querySelectorAll('select option').length") == 2
                 assert app.js("return getComputedStyle(document.querySelector('.desktop')).display") == "grid"
+                app.button("Collections")
+                wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
+                           "No collections yet. Save a request and choose New collection to start.",
+                           "an isolated workspace with no collections")
+                app.button("Overview")
+                app.click("//li/button[.//strong[text()='Personal']]", "xpath")
+                app.heading("Personal")
+                reopen_quick_start(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP, JavaScript tests and variable reuse over loopback; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

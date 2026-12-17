@@ -1,6 +1,13 @@
 {
   "identifier": "desktop-main",
-  "description": "Workspace and HTTP operations from the bundled desktop UI",
+  "description": "Workspace, collection, and HTTP operations from the bundled desktop UI",
   "windows": ["main"],
-  "permissions": ["allow-workspace-state", "allow-mutate-workspace", "allow-send-http"]
+  "permissions": [
+    "allow-workspace-state",
+    "allow-mutate-workspace",
+    "allow-send-http",
+    "allow-list-collections",
+    "allow-load-request",
+    "allow-save-request"
+  ]
 }

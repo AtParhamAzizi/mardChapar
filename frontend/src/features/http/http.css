@@ -1,6 +1,15 @@
 .content-http { width: min(1180px, 100%); }
 .http-workbench { display: grid; gap: 14px; }
 .http-workbench > .section-heading { margin-bottom: 0; }
+.http-workbench-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.http-saved-label { overflow-wrap: anywhere; color: var(--muted); }
+.http-saved-label strong { color: var(--text); }
+.collection-list { display: grid; gap: 10px; }
+.collection-name { display: flex; gap: 9px; align-items: center; overflow-wrap: anywhere; }
+.collection-name svg { flex: none; color: var(--accent); }
+.collection-request { display: flex; gap: 10px; align-items: baseline; padding: 8px; border-radius: 7px; text-align: left; width: 100%; overflow-wrap: anywhere; }
+.collection-request:hover:not(:disabled) { background: var(--hover); }
+.collection-request code { color: var(--accent); font-weight: 650; }
 .http-eyebrow { margin-bottom: 7px; color: var(--accent); }
 .http-card {
   display: grid;
