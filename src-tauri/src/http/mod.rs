@@ -7,7 +7,7 @@ mod templates;
 mod transport;
 mod urls;
 
-pub use authorization::Authorization;
+pub use authorization::{ApiKeyLocation, Authorization};
 pub use snippets::{Snippet, SnippetFormat};
 pub(crate) use templates::validate_template;
 

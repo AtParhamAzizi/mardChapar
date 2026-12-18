@@ -118,6 +118,8 @@ class EchoHandler(BaseHTTPRequestHandler):
         }).encode()
         if self.path == "/auth":
             data = json.dumps({"authorization": self.headers.get("Authorization")}).encode()
+        elif self.path.partition("?")[0] == "/api-key":
+            data = json.dumps({"path": self.path, "key": self.headers.get("X-API-Key")}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -458,6 +460,41 @@ def verify_tls_authorization(app):
             verify_rejected("private CA rejected after removal")
 
 
+def verify_api_key(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    app.type('[aria-label="Request URL"]', origin + "/api-key")
+    app.button("Variables")
+    app.type('.http-editor input:not([type="password"])', "service-key")
+    app.type('.http-editor input[type="password"]', "fixture+key")
+    app.button("Set variable")
+    app.button("Authorization")
+    app.js("""
+        const auth = document.querySelector('.http-editor select');
+        auth.value = 'apiKey';
+        auth.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type('.http-editor input[placeholder="X-API-Key"]', "X-API-Key")
+    app.type(".http-editor label:last-child input", "service-key")
+
+    def check_response(expected):
+        app.button("Send")
+        def matches_response():
+            body = app.js("""return document.querySelector('[aria-label="Response body"]')?.textContent""")
+            return body and json.loads(body) == expected
+
+        wait_until(matches_response, "API key placed as configured")
+
+    check_response({"path": "/api-key", "key": "fixture+key"})
+    app.js("""
+        const location = document.querySelectorAll('.http-editor select')[1];
+        location.value = 'query';
+        location.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type('.http-editor input[placeholder="api_key"]', "api_key", clear=True)
+    check_response({"path": "/api-key?api_key=fixture%2Bkey", "key": None})
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -560,6 +597,7 @@ def run():
                 verify_analytics(app)
                 verify_test_file(app, origin)
                 verify_tls_authorization(app)
+                verify_api_key(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

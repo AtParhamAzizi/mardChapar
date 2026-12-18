@@ -1,6 +1,6 @@
 use reqwest::{Method, Url};
 
-use super::{RequestDraft, scripts, transport, urls};
+use super::{ApiKeyLocation, Authorization, RequestDraft, scripts, transport, urls};
 
 pub(crate) fn validate_template(
     draft: &RequestDraft,
@@ -19,6 +19,19 @@ pub(crate) fn validate_template(
     if urls::contains_user_info(url) {
         return Err("Remove credentials from the URL before saving.".into());
     }
+    let (key_header, key_query) = match &draft.authorization {
+        Authorization::ApiKey {
+            name,
+            location: ApiKeyLocation::Header,
+            ..
+        } => (Some(name.as_str()), None),
+        Authorization::ApiKey {
+            name,
+            location: ApiKeyLocation::Query,
+            ..
+        } => (None, Some(name.as_str())),
+        _ => (None, None),
+    };
     let has_literal_header = draft.headers.iter().any(|field| {
         let name = field.name.trim().to_ascii_lowercase();
         let value = field.value.trim();
@@ -42,7 +55,7 @@ pub(crate) fn validate_template(
         } else {
             value
         };
-        matches!(
+        (matches!(
             name.as_str(),
             "authorization"
                 | "proxy-authorization"
@@ -50,13 +63,14 @@ pub(crate) fn validate_template(
                 | "api-key"
                 | "x-api-key"
                 | "x-auth-token"
-        ) && !value.is_empty()
+        ) || key_header.is_some_and(|key| key.eq_ignore_ascii_case(&name)))
+            && !value.is_empty()
             && !(is_variable(value) || is_variable(credential))
     });
     let has_literal_query = draft
         .query
         .iter()
-        .any(|field| has_query_secret(&field.name, &field.value))
+        .any(|field| has_query_secret(&field.name, &field.value, key_query))
         || url
             .split('#')
             .next()
@@ -64,7 +78,7 @@ pub(crate) fn validate_template(
             .is_some_and(|(_, query)| {
                 Url::parse(&format!("http://localhost/?{query}")).is_ok_and(|url| {
                     url.query_pairs()
-                        .any(|(name, value)| has_query_secret(&name, &value))
+                        .any(|(name, value)| has_query_secret(&name, &value, key_query))
                 })
             });
     if has_literal_header || has_literal_query {
@@ -86,17 +100,19 @@ fn is_variable(value: &str) -> bool {
         })
 }
 
-fn has_query_secret(name: &str, value: &str) -> bool {
-    matches!(
-        name.trim().to_ascii_lowercase().as_str(),
-        "access_token"
-            | "refresh_token"
-            | "token"
-            | "api_key"
-            | "apikey"
-            | "api-key"
-            | "password"
-            | "client_secret"
-    ) && !value.trim().is_empty()
+fn has_query_secret(name: &str, value: &str, key_query: Option<&str>) -> bool {
+    (key_query == Some(name)
+        || matches!(
+            name.trim().to_ascii_lowercase().as_str(),
+            "access_token"
+                | "refresh_token"
+                | "token"
+                | "api_key"
+                | "apikey"
+                | "api-key"
+                | "password"
+                | "client_secret"
+        ))
+        && !value.trim().is_empty()
         && !is_variable(value.trim())
 }

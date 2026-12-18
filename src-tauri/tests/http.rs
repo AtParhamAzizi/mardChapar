@@ -6,7 +6,10 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use mardchapar::http::{BodyMode, Field, HttpEngine, HttpInput, RequestHeader, SnippetFormat};
+use mardchapar::http::{
+    ApiKeyLocation, Authorization, BodyMode, Field, HttpEngine, HttpInput, RequestHeader,
+    SnippetFormat,
+};
 use serde_json::{Value, json};
 
 fn input(method: &str, address: &str) -> Result<HttpInput, serde_json::Error> {
@@ -138,6 +141,113 @@ async fn authorization_resolves_session_values() -> Result<(), Box<dyn std::erro
             .error
             .is_some_and(|error| error.contains("Disable the Authorization"))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn api_keys_use_the_selected_location_in_sends_and_snippets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(2, |line, headers, _| {
+        let keys = headers
+            .iter()
+            .filter_map(|row| row.strip_prefix("x-api-key: "))
+            .collect::<Vec<_>>();
+        (
+            200,
+            serde_json::to_vec(&json!([line, keys])).expect("fixture JSON"),
+        )
+    })?;
+    let engine = HttpEngine::default();
+    for (location, name, key, snippet, observed) in [
+        (
+            ApiKeyLocation::Header,
+            "X-API-Key",
+            "header-secret",
+            "--header 'x-api-key: header-secret'",
+            json!(["POST /items?limit=2 HTTP/1.1", ["header-secret"]]),
+        ),
+        (
+            ApiKeyLocation::Query,
+            "service_key",
+            "a+b &é",
+            "/items?limit=2&service_key=a%2Bb+%26%C3%A9",
+            json!([
+                "POST /items?limit=2&service_key=a%2Bb+%26%C3%A9 HTTP/1.1",
+                []
+            ]),
+        ),
+    ] {
+        let make_draft = || -> Result<HttpInput, serde_json::Error> {
+            let mut draft = input("POST", &format!("{address}/items?limit=2"))?;
+            draft.request.authorization = Authorization::ApiKey {
+                name: name.into(),
+                value_variable: "key".into(),
+                location,
+            };
+            draft.request.body_mode = BodyMode::Json;
+            draft.request.body = "{}".into();
+            draft.variables.insert("key".into(), json!(key));
+            Ok(draft)
+        };
+        assert!(engine.curl_snippet(make_draft()?).await?.contains(snippet));
+        let result = engine.run(make_draft()?).await;
+        assert_eq!(result.error, None);
+        assert_eq!(
+            serde_json::from_str::<Value>(&result.response.expect("HTTP response").body)?,
+            observed
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn api_key_rejects_duplicate_parameters_before_sending()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for (location, address, source, message) in [
+        (
+            ApiKeyLocation::Header,
+            "http://localhost",
+            "header",
+            "matching header row",
+        ),
+        (
+            ApiKeyLocation::Query,
+            "http://localhost/?service%5Fkey=staged",
+            "url",
+            "matching query parameter",
+        ),
+        (
+            ApiKeyLocation::Query,
+            "http://localhost",
+            "query",
+            "matching query parameter",
+        ),
+    ] {
+        let mut draft = input("GET", address)?;
+        draft.request.authorization = Authorization::ApiKey {
+            name: "service_key".into(),
+            value_variable: "key".into(),
+            location,
+        };
+        draft.variables.insert("key".into(), json!("fixture-key"));
+        if source == "header" {
+            draft.request.headers.push(RequestHeader {
+                name: "Service_Key".into(),
+                value: "staged".into(),
+                disabled: false,
+            });
+        }
+        if source == "query" {
+            draft.request.query.push(Field {
+                name: "service_key".into(),
+                value: "staged".into(),
+            });
+        }
+        let result = engine.run(draft).await;
+        assert!(result.attempt.is_none());
+        assert!(result.error.is_some_and(|error| error.contains(message)));
+    }
     Ok(())
 }
 

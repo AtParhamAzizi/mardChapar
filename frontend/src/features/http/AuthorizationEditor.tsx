@@ -9,14 +9,16 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         const kind = event.target.value;
         if (kind === "basic") onChange({ kind, usernameVariable: "", passwordVariable: "" });
         else if (kind === "bearer") onChange({ kind, tokenVariable: "" });
+        else if (kind === "apiKey") onChange({ kind, name: "", valueVariable: "", location: "header" });
         else onChange({ kind: "none" });
       }}>
         <option value="none">No Auth</option>
         <option value="basic">Basic Auth</option>
         <option value="bearer">Bearer Token</option>
+        <option value="apiKey">API Key</option>
       </select>
     </label>
-    {authorization.kind === "none" ? <p className="http-hint">No generated Authorization header. You can still set headers manually.</p>
+    {authorization.kind === "none" ? <p className="http-hint">No automatic credentials. You can still set headers or query parameters manually.</p>
       : <p className="http-hint">Add credentials under Variables, then enter their variable names here. Saved requests keep the names only.</p>}
     {authorization.kind === "basic" && <>
       <VariableName label="Username variable" value={authorization.usernameVariable} disabled={disabled}
@@ -26,6 +28,23 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
     </>}
     {authorization.kind === "bearer" && <VariableName label="Token variable" value={authorization.tokenVariable} disabled={disabled}
       onChange={(tokenVariable) => onChange({ ...authorization, tokenVariable })} />}
+    {authorization.kind === "apiKey" && <>
+      <p className="http-hint">Use the key name and location from your API’s documentation. Choose a header if the API supports either location.</p>
+      <label className="http-label">Add key to
+        <select className="http-input" value={authorization.location} disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, location: event.target.value === "query" ? "query" : "header" })}>
+          <option value="header">Header</option>
+          <option value="query">Query parameter</option>
+        </select>
+      </label>
+      <label className="http-label">Key name
+        <input className="http-input" value={authorization.name} maxLength={128} spellCheck={false} autoComplete="off"
+          placeholder={authorization.location === "header" ? "X-API-Key" : "api_key"} disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, name: event.target.value })} />
+      </label>
+      <VariableName label="Key value variable" value={authorization.valueVariable} disabled={disabled}
+        onChange={(valueVariable) => onChange({ ...authorization, valueVariable })} />
+    </>}
   </div>;
 }
 

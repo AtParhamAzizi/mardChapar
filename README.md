@@ -63,6 +63,8 @@ For an HTTPS service signed by a private CA, use **Settings → Choose CA file**
 
 Under **Variables**, set a name and value for each credential. In **Authorization**, select **Basic Auth** or **Bearer Token** and enter the variable names without `{{ }}`. Saved requests keep the names; the values clear when the app closes. If you already have an `Authorization` header, disable that row or choose **No Auth** to keep using it. Generated code can include resolved credentials.
 
+For **API Key**, enter the name your provider expects (such as `X-API-Key`) and choose the required location: **Header** or **Query parameter**. Enter the session variable name in **Key value variable**. Remove any matching query parameter from the URL or Query tab, or disable a matching Headers row before sending.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.

@@ -133,10 +133,12 @@ pub(super) fn prepare(
     }
     let method = Method::from_bytes(draft.method.trim().as_bytes())
         .map_err(|_| "Enter a valid HTTP method.")?;
-    let url = urls::prepare(draft, variables)?;
+    let mut url = urls::prepare(draft, variables)?;
 
     let mut headers = build_headers(&draft.headers, variables)?;
-    draft.authorization.apply(&mut headers, variables)?;
+    draft
+        .authorization
+        .apply(&mut headers, &mut url, variables)?;
     let body = match draft.body_mode {
         BodyMode::None => PreparedBody::None,
         BodyMode::Binary => PreparedBody::File,

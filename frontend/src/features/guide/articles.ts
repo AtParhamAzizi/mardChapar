@@ -66,6 +66,17 @@ export const articles = [
     example: "Set a variable named dev-token, choose Bearer Token, and enter dev-token as the token variable.",
   },
   {
+    title: "Use an API key with a public API",
+    summary: "Set up a key from your API provider and send it in the required location.",
+    steps: [
+      "Check the API documentation for the required auth type, key name, and location. Get your own key from the provider.",
+      "In Variables, set a name such as service-key and enter the key as its value.",
+      "In Authorization, select API Key. Enter the key name and the variable name, then choose Header or Query parameter to match the documentation.",
+      "Send the request to the provider’s HTTPS URL. For a 401 or 403 response, check the key, its access permissions, and the API’s response.",
+    ],
+    example: "If the API expects an X-API-Key header, select Header, enter X-API-Key as the key name, and use service-key as the key value variable.",
+  },
+  {
     title: "Trust a private CA for an HTTPS request",
     summary: "Verify an HTTPS server using a PEM CA file.",
     steps: [

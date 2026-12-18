@@ -1,5 +1,7 @@
 use mardchapar::{
-    http::{BodyMode, Field, HttpVersion, RequestDraft, RequestHeader},
+    http::{
+        ApiKeyLocation, Authorization, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader,
+    },
     storage::{
         CollectionChange, CollectionTarget, RequestTemplate, SaveRequest, Store, StoreError,
         WorkspaceChange,
@@ -258,5 +260,42 @@ async fn refuses_common_literal_credentials_on_save() -> Result<(), Box<dyn std:
         ));
     }
     assert!(store.list_collections(workspace).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn saves_api_key_settings_with_a_variable_reference() -> Result<(), Box<dyn std::error::Error>>
+{
+    let directory = tempdir()?;
+    let store = Store::open(&directory.path().join("workspace.sqlite3")).await?;
+    let workspace = store.snapshot().await?.active_workspace_id;
+    let make_draft = |url: &str| {
+        let mut draft = input(collection("Public API"));
+        draft.content.request.authorization = Authorization::ApiKey {
+            name: "service_key".into(),
+            value_variable: "service-key".into(),
+            location: ApiKeyLocation::Query,
+        };
+        draft.content.request.url = url.into();
+        draft
+    };
+    assert!(matches!(
+        store
+            .save_request(
+                workspace,
+                make_draft("{{origin}}/greet?service%5Fkey=literal-key")
+            )
+            .await,
+        Err(StoreError::InvalidRequest(_))
+    ));
+    let saved = store
+        .save_request(workspace, make_draft("{{origin}}/greet"))
+        .await?;
+    let loaded = store.load_request(workspace, saved.id).await?;
+    assert!(matches!(
+        loaded.content.request.authorization,
+        Authorization::ApiKey { name, value_variable, location: ApiKeyLocation::Query }
+            if name == "service_key" && value_variable == "service-key"
+    ));
     Ok(())
 }
