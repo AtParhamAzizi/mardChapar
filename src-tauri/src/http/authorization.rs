@@ -5,13 +5,28 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Variables, digest, urls::MAX_URL, valid_variable_name};
+use super::{Variables, digest, oauth, urls::MAX_URL, valid_variable_name};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiKeyLocation {
     Header,
     Query,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClientAuthentication {
+    #[default]
+    Basic,
+    Body,
+}
+
+pub(super) enum SendAuthorization<'a> {
+    None,
+    Digest(digest::Credentials<'a>),
+    OAuth1(oauth::SigningCredentials<'a>),
+    OAuth2(oauth::ClientCredentials<'a>),
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -39,6 +54,23 @@ pub enum Authorization {
         value_variable: String,
         location: ApiKeyLocation,
     },
+    #[serde(rename = "oauth1")]
+    OAuth1 {
+        consumer_key_variable: String,
+        consumer_secret_variable: String,
+        token_variable: String,
+        token_secret_variable: String,
+    },
+    #[serde(rename = "oauth2")]
+    OAuth2 {
+        token_url: String,
+        client_id_variable: String,
+        client_secret_variable: String,
+        #[serde(default)]
+        scope: String,
+        #[serde(default)]
+        client_authentication: ClientAuthentication,
+    },
 }
 
 impl Authorization {
@@ -57,6 +89,39 @@ impl Authorization {
                 password_variable,
             } => valid(username_variable) && valid(password_variable),
             Self::Bearer { token_variable } => valid(token_variable),
+            Self::OAuth1 {
+                consumer_key_variable,
+                consumer_secret_variable,
+                token_variable,
+                token_secret_variable,
+            } => [
+                consumer_key_variable,
+                consumer_secret_variable,
+                token_variable,
+                token_secret_variable,
+            ]
+            .into_iter()
+            .all(|name| valid(name)),
+            Self::OAuth2 {
+                token_url,
+                client_id_variable,
+                client_secret_variable,
+                scope,
+                ..
+            } => {
+                oauth::token_endpoint(token_url)?;
+                let scope = scope.trim();
+                if scope.len() > 1024
+                    || !scope
+                        .bytes()
+                        .all(|byte| matches!(byte, b' ' | b'!' | b'#'..=b'[' | b']'..=b'~'))
+                {
+                    return Err(
+                        "Enter OAuth 2.0 scopes as space-separated names, up to 1 KiB.".into(),
+                    );
+                }
+                valid(client_id_variable) && valid(client_secret_variable)
+            }
             Self::ApiKey {
                 name,
                 value_variable,
@@ -83,21 +148,21 @@ impl Authorization {
     }
 
     pub(super) fn apply<'a>(
-        &self,
+        &'a self,
         headers: &mut HeaderMap,
         url: &mut Url,
         variables: &'a Variables,
-    ) -> Result<Option<digest::Credentials<'a>>, String> {
+    ) -> Result<SendAuthorization<'a>, String> {
         self.validate()?;
         let value = match self {
-            Self::None => return Ok(None),
+            Self::None => return Ok(SendAuthorization::None),
             Self::ApiKey {
                 name,
                 value_variable,
                 location,
             } => {
                 apply_api_key(headers, url, variables, name, value_variable, *location)?;
-                return Ok(None);
+                return Ok(SendAuthorization::None);
             }
             Self::Digest {
                 username_variable,
@@ -112,7 +177,42 @@ impl Authorization {
                             .into(),
                     );
                 }
-                return Ok(Some(digest::Credentials { username, password }));
+                return Ok(SendAuthorization::Digest(digest::Credentials {
+                    username,
+                    password,
+                }));
+            }
+            Self::OAuth1 {
+                consumer_key_variable,
+                consumer_secret_variable,
+                token_variable,
+                token_secret_variable,
+            } => {
+                check_authorization_header(headers)?;
+                check_oauth_url(url)?;
+                return Ok(SendAuthorization::OAuth1(oauth::SigningCredentials {
+                    consumer_key: nonempty_credential(variables, consumer_key_variable)?,
+                    consumer_secret: nonempty_credential(variables, consumer_secret_variable)?,
+                    token: nonempty_credential(variables, token_variable)?,
+                    token_secret: nonempty_credential(variables, token_secret_variable)?,
+                }));
+            }
+            Self::OAuth2 {
+                token_url,
+                client_id_variable,
+                client_secret_variable,
+                scope,
+                client_authentication,
+            } => {
+                check_authorization_header(headers)?;
+                check_oauth_url(url)?;
+                return Ok(SendAuthorization::OAuth2(oauth::ClientCredentials {
+                    endpoint: oauth::token_endpoint(token_url)?,
+                    client_id: nonempty_credential(variables, client_id_variable)?,
+                    client_secret: nonempty_credential(variables, client_secret_variable)?,
+                    scope: scope.trim(),
+                    authentication: *client_authentication,
+                }));
             }
             Self::Basic {
                 username_variable,
@@ -142,8 +242,25 @@ impl Authorization {
             }
         };
         insert_sensitive_header(headers, AUTHORIZATION, &value)?;
-        Ok(None)
+        Ok(SendAuthorization::None)
     }
+}
+
+fn check_oauth_url(url: &Url) -> Result<(), String> {
+    if !oauth::allows_credentials(url) {
+        return Err("OAuth requests must use HTTPS or loopback HTTP.".into());
+    }
+    Ok(())
+}
+
+fn nonempty_credential<'a>(variables: &'a Variables, name: &str) -> Result<&'a str, String> {
+    let value = credential(variables, name)?;
+    if value.is_empty() {
+        return Err(format!(
+            "Set a non-empty value for session variable: {name}"
+        ));
+    }
+    Ok(value)
 }
 
 fn check_authorization_header(headers: &HeaderMap) -> Result<(), String> {
@@ -203,7 +320,7 @@ fn apply_api_key(
     }
 }
 
-fn insert_sensitive_header(
+pub(super) fn insert_sensitive_header(
     headers: &mut HeaderMap,
     name: HeaderName,
     value: &str,

@@ -4,6 +4,7 @@ use reqwest::Method;
 
 use super::{
     HttpVersion,
+    authorization::SendAuthorization,
     transport::{PreparedBody, PreparedRequest},
 };
 
@@ -32,7 +33,7 @@ pub(super) fn render(request: &PreparedRequest<'_>) -> Result<String, String> {
     if request.method == Method::HEAD {
         command.push_str(" --head");
     }
-    if request.digest.is_some() {
+    if matches!(request.authorization, SendAuthorization::Digest(_)) {
         command.push_str(concat!(
             " --digest --user ",
             "\"${MARDCHAPAR_DIGEST_USERNAME:?Set MARDCHAPAR_DIGEST_USERNAME}:",

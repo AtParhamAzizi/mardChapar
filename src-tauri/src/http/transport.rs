@@ -8,7 +8,9 @@ use reqwest::{
 
 use super::{
     AttemptMetrics, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader, ResponsePreview,
-    Variables, digest, urls,
+    Variables,
+    authorization::{SendAuthorization, insert_sensitive_header},
+    urls,
 };
 
 const MAX_FIELDS: usize = 32 * 1024;
@@ -112,7 +114,7 @@ pub(super) struct PreparedRequest<'a> {
     pub method: Method,
     pub url: Url,
     pub headers: HeaderMap,
-    pub digest: Option<digest::Credentials<'a>>,
+    pub authorization: SendAuthorization<'a>,
     pub body: PreparedBody,
     pub timeout_ms: u64,
     pub http_version: HttpVersion,
@@ -125,7 +127,7 @@ pub(super) enum PreparedBody {
 }
 
 pub(super) fn prepare<'a>(
-    draft: &RequestDraft,
+    draft: &'a RequestDraft,
     variables: &'a Variables,
 ) -> Result<PreparedRequest<'a>, String> {
     check_draft_size(draft)?;
@@ -137,10 +139,10 @@ pub(super) fn prepare<'a>(
     let mut url = urls::prepare(draft, variables)?;
 
     let mut headers = build_headers(&draft.headers, variables)?;
-    let digest = draft
+    let authorization = draft
         .authorization
         .apply(&mut headers, &mut url, variables)?;
-    if digest.is_some() && method == Method::CONNECT {
+    if matches!(authorization, SendAuthorization::Digest(_)) && method == Method::CONNECT {
         return Err("Digest authorization does not support CONNECT requests.".into());
     }
     let body = match draft.body_mode {
@@ -165,7 +167,7 @@ pub(super) fn prepare<'a>(
         method,
         url,
         headers,
-        digest,
+        authorization,
         body,
         timeout_ms: draft.timeout_ms,
         http_version: draft.http_version,
@@ -203,7 +205,7 @@ pub(super) async fn send(
     let request = request.build().map_err(network_error)?;
     let started = Instant::now();
     let result = tokio::time::timeout(Duration::from_millis(prepared.timeout_ms), async {
-        let response = exchange(client, request, prepared.digest).await?;
+        let response = exchange(client, request, prepared.authorization).await?;
         read_preview(response, started).await
     })
     .await
@@ -219,11 +221,22 @@ pub(super) async fn send(
 
 async fn exchange(
     client: &Client,
-    request: Request,
-    digest: Option<digest::Credentials<'_>>,
+    mut request: Request,
+    authorization: SendAuthorization<'_>,
 ) -> Result<Response, String> {
-    let Some(digest) = digest else {
-        return client.execute(request).await.map_err(network_error);
+    let digest = match authorization {
+        SendAuthorization::Digest(digest) => digest,
+        other => {
+            let value = match other {
+                SendAuthorization::OAuth1(credentials) => Some(credentials.sign(&request)?),
+                SendAuthorization::OAuth2(credentials) => Some(credentials.bearer(client).await?),
+                _ => None,
+            };
+            if let Some(value) = value {
+                insert_sensitive_header(request.headers_mut(), AUTHORIZATION, &value)?;
+            }
+            return client.execute(request).await.map_err(network_error);
+        }
     };
     let mut retry = request
         .try_clone()

@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import hmac
 import json
 import os
 import socket
@@ -14,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener, parse_http_list, parse_keqv_list
 
 
@@ -114,6 +117,9 @@ class EchoHandler(BaseHTTPRequestHandler):
         if self.path.partition("?")[0] == "/digest":
             self.digest(body)
             return
+        if self.path.startswith("/oauth/"):
+            self.oauth(body)
+            return
         data = json.dumps({
             "method": self.command, "path": self.path, "body": body.decode(errors="replace"),
             "hex": body.hex(), "contentType": self.headers.get("Content-Type"),
@@ -157,6 +163,48 @@ class EchoHandler(BaseHTTPRequestHandler):
                              f'Digest realm="{realm}", nonce="{nonce}", algorithm=SHA-256, qop="auth", opaque="fixture, opaque"')
         self.end_headers()
         self.wfile.write(json.dumps({"authenticated": bool(authenticated), "body": body.decode()}).encode())
+
+    def oauth(self, body):
+        url = urlsplit(self.path)
+        auth = self.headers.get("Authorization", "")
+        result = {"authenticated": False}
+        if url.path == "/oauth/token":
+            credentials = b"fixture-client:fixture-client-secret"
+            expected = "Basic " + base64.b64encode(credentials).decode()
+            allowed = auth == expected and dict(parse_qsl(body.decode())) == {
+                "grant_type": "client_credentials", "scope": "demo:read",
+            }
+            if allowed:
+                result = {"access_token": "loopback-token", "token_type": "Bearer"}
+        elif url.path == "/oauth/client":
+            allowed = auth == "Bearer loopback-token"
+            result = {"authenticated": allowed, "flow": "oauth2"}
+        else:
+            fields = {name: unquote(value) for name, value in
+                      parse_keqv_list(parse_http_list(auth.removeprefix("OAuth "))).items()}
+            provided = fields.pop("oauth_signature", "")
+            def encode(value):
+                return quote(value, safe="~")
+
+            params = sorted((encode(name), encode(value)) for name, value in
+                            [*fields.items(), *parse_qsl(url.query)])
+            canonical = "&".join(f"{name}={value}" for name, value in params)
+            target = f"http://{self.headers['Host']}{url.path}"
+            message = "&".join((self.command, encode(target), encode(canonical)))
+            signature = base64.b64encode(
+                hmac.digest(b"fixture-key-secret&fixture-token-secret", message.encode(), "sha1")
+            ).decode()
+            allowed = (
+                auth.startswith("OAuth ") and fields.get("oauth_consumer_key") == "fixture-key"
+                and fields.get("oauth_token") == "fixture-token"
+                and fields.get("oauth_signature_method") == "HMAC-SHA1"
+                and hmac.compare_digest(provided, signature)
+            )
+            result = {"authenticated": allowed, "flow": "oauth1"}
+        self.send_response(200 if allowed else 401)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
 
 
 @contextmanager
@@ -573,6 +621,51 @@ def verify_digest(app, origin):
     assert json.loads(replay.stdout) == expected
 
 
+def verify_oauth(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    url = '[aria-label="Request URL"]'
+    app.type(url, origin + "/oauth/signed?name=a%2Bb")
+
+    def variables(values):
+        app.button("Variables")
+        for name, value in values.items():
+            app.type('.http-editor input:not([type="password"])', name)
+            app.type('.http-editor input[type="password"]', value)
+            app.button("Set variable")
+
+    def authorization(kind, *names):
+        app.button("Authorization")
+        app.js(f"""
+            const auth = document.querySelector('.http-editor select');
+            auth.value = {json.dumps(kind)};
+            auth.dispatchEvent(new Event('change', {{ bubbles: true }}));
+        """)
+        start = 2 if kind == "oauth1" else 3
+        for index, name in enumerate(names, start):
+            app.type(f".http-editor label:nth-of-type({index}) input", name)
+
+    def send(flow):
+        app.button("Send")
+        def response_matches():
+            value = app.js("""return document.querySelector('[aria-label="Response body"]')?.textContent""")
+            return value and json.loads(value) == {"authenticated": True, "flow": flow}
+
+        wait_until(response_matches, f"authenticated {flow} request")
+
+    variables({"consumer-key": "fixture-key", "consumer-secret": "fixture-key-secret",
+               "access-token": "fixture-token", "token-secret": "fixture-token-secret"})
+    authorization("oauth1", "consumer-key", "consumer-secret", "access-token", "token-secret")
+    send("oauth1")
+
+    app.type(url, origin + "/oauth/client", clear=True)
+    variables({"client-id": "fixture-client", "client-secret": "fixture-client-secret"})
+    authorization("oauth2", "client-id", "client-secret")
+    app.type('.http-editor input[placeholder="https://auth.example.com/token"]', origin + "/oauth/token")
+    app.type('.http-editor input[placeholder="read write"]', "demo:read")
+    send("oauth2")
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -677,6 +770,7 @@ def run():
                 verify_tls_authorization(app)
                 verify_api_key(app, origin)
                 verify_digest(app, origin)
+                verify_oauth(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

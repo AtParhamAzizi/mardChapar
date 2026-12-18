@@ -67,6 +67,8 @@ For **API Key**, enter the name your provider expects (such as `X-API-Key`) and 
 
 **Digest Auth** uses username and password variables and retries once after a supported `401` Digest challenge. It supports MD5, SHA-256, and SHA-512-256 with `qop=auth` or legacy challenges without `qop`; servers that require only `auth-int` are unsupported. Digest snippets use cURL and read `MARDCHAPAR_DIGEST_USERNAME` and `MARDCHAPAR_DIGEST_PASSWORD` from the shell.
 
+**OAuth 1.0** signs requests with HMAC-SHA1 using four session variables: consumer key, consumer secret, access token, and token secret. **OAuth 2.0 (Client Credentials)** exchanges an ID and secret for a Bearer token on each Send. Enter the access token URL, add scopes if required, and choose Basic Auth or form body for the client credentials. These flows require HTTPS or loopback HTTP. Tokens from the exchange are not saved. Code snippets are unavailable for both OAuth modes.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.

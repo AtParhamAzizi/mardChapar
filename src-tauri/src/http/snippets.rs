@@ -4,6 +4,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 
 use super::{
+    authorization::SendAuthorization,
     curl,
     transport::{PreparedBody, PreparedRequest},
 };
@@ -30,7 +31,7 @@ pub(super) fn render(
     let text = match format {
         SnippetFormat::Curl => curl::render(request)?,
         SnippetFormat::Python | SnippetFormat::Node => {
-            if request.digest.is_some() {
+            if matches!(request.authorization, SendAuthorization::Digest(_)) {
                 return Err("Choose cURL to generate a snippet for Digest authorization.".into());
             }
             if request.method == Method::CONNECT {

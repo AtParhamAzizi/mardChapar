@@ -11,8 +11,8 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mardchapar::http::{
-    ApiKeyLocation, Authorization, BodyMode, Field, HttpEngine, HttpInput, RequestHeader,
-    SnippetFormat,
+    ApiKeyLocation, Authorization, BodyMode, ClientAuthentication, Field, HttpEngine, HttpInput,
+    RequestHeader, SnippetFormat,
 };
 use serde_json::{Value, json};
 
@@ -155,6 +155,115 @@ async fn authorization_resolves_session_values() -> Result<(), Box<dyn std::erro
             .error
             .is_some_and(|error| error.contains("Disable the Authorization"))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn oauth2_exchanges_client_credentials_before_sending_the_api_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(4, |line, headers, body| {
+        let authorization = headers
+            .iter()
+            .find_map(|row| row.strip_prefix("authorization: "));
+        if line.starts_with("POST /token/") {
+            let fields = form_urlencoded::parse(body.as_bytes())
+                .collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(
+                fields.get("grant_type").map(|value| value.as_ref()),
+                Some("client_credentials")
+            );
+            assert_eq!(
+                fields.get("scope").map(|value| value.as_ref()),
+                Some("read write")
+            );
+            if line.starts_with("POST /token/basic ") {
+                let expected = format!("Basic {}", STANDARD.encode("client%3A+id:secret%2B%25"));
+                assert_eq!(authorization, Some(expected.as_str()));
+                assert_eq!(fields.len(), 2);
+                return (
+                    200,
+                    br#"{"access_token":"basic-token","token_type":"bearer"}"#.to_vec(),
+                );
+            }
+            assert_eq!(authorization, None);
+            assert_eq!(
+                fields.get("client_id").map(|value| value.as_ref()),
+                Some("client: id")
+            );
+            assert_eq!(
+                fields.get("client_secret").map(|value| value.as_ref()),
+                Some("secret+%")
+            );
+            return (
+                200,
+                br#"{"access_token":"body-token","token_type":"Bearer"}"#.to_vec(),
+            );
+        }
+        assert!(line.starts_with("GET /api "));
+        (
+            200,
+            serde_json::to_vec(&authorization).expect("fixture JSON"),
+        )
+    })?;
+    let engine = HttpEngine::default();
+    for (placement, authentication) in [
+        ("basic", ClientAuthentication::Basic),
+        ("body", ClientAuthentication::Body),
+    ] {
+        let mut draft = input("GET", &format!("{address}/api"))?;
+        draft.request.authorization = Authorization::OAuth2 {
+            token_url: format!("{address}/token/{placement}"),
+            client_id_variable: "client-id".into(),
+            client_secret_variable: "client-secret".into(),
+            scope: "read write".into(),
+            client_authentication: authentication,
+        };
+        draft
+            .variables
+            .insert("client-id".into(), json!("client: id"));
+        draft
+            .variables
+            .insert("client-secret".into(), json!("secret+%"));
+        let result = engine.run(draft).await;
+        assert_eq!(result.error, None);
+        let observed: Value = serde_json::from_str(&result.response.expect("API response").body)?;
+        assert_eq!(observed, format!("Bearer {placement}-token"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn oauth2_token_redirect_never_reaches_the_resource_or_redirect_target()
+-> Result<(), Box<dyn std::error::Error>> {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&attempts);
+    let address = serve_with_headers(2, move |line, _, _| {
+        seen.fetch_add(1, Ordering::Relaxed);
+        assert!(line.starts_with("POST /token "));
+        (307, Vec::new(), "Location: /elsewhere\r\n")
+    })?;
+    let mut draft = input("GET", &format!("{address}/api"))?;
+    draft.request.authorization = Authorization::OAuth2 {
+        token_url: format!("{address}/token"),
+        client_id_variable: "client-id".into(),
+        client_secret_variable: "client-secret".into(),
+        scope: "".into(),
+        client_authentication: ClientAuthentication::Basic,
+    };
+    draft
+        .variables
+        .insert("client-id".into(), json!("fixture-client"));
+    draft
+        .variables
+        .insert("client-secret".into(), json!("fixture-secret"));
+    let engine = HttpEngine::default();
+    let result = engine.run(draft).await;
+    assert!(result.response.is_none());
+    assert_eq!(
+        result.error.as_deref(),
+        Some("OAuth 2.0 token endpoint returned HTTP 307.")
+    );
+    assert_eq!(attempts.load(Ordering::Relaxed), 1);
     Ok(())
 }
 

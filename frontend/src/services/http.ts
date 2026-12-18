@@ -7,7 +7,9 @@ export type HttpVersion = "auto" | "http1";
 export type Authorization = { kind: "none" } | { kind: "basic"; usernameVariable: string; passwordVariable: string }
   | { kind: "digest"; usernameVariable: string; passwordVariable: string }
   | { kind: "bearer"; tokenVariable: string }
-  | { kind: "apiKey"; name: string; valueVariable: string; location: "header" | "query" };
+  | { kind: "apiKey"; name: string; valueVariable: string; location: "header" | "query" }
+  | { kind: "oauth1"; consumerKeyVariable: string; consumerSecretVariable: string; tokenVariable: string; tokenSecretVariable: string }
+  | { kind: "oauth2"; tokenUrl: string; clientIdVariable: string; clientSecretVariable: string; scope: string; clientAuthentication: "basic" | "body" };
 export const MAX_TEST_FILE_BYTES = 1024 * 1024;
 export const MAX_CA_FILE_BYTES = 256 * 1024;
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json };

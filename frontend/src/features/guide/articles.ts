@@ -88,6 +88,27 @@ export const articles = [
     example: "If the server still responds with 401, check the WWW-Authenticate response header and confirm your credentials.",
   },
   {
+    title: "Sign a request with OAuth 1.0",
+    summary: "Use existing consumer and token credentials to sign each request with HMAC-SHA1.",
+    steps: [
+      "Enter the consumer key, consumer secret, access token, and token secret as separate session variables.",
+      "In Authorization, choose OAuth 1.0 and enter the four variable names. Disable any manual Authorization header.",
+      "Send the request. The client signs the final method, URL, query, and URL-encoded form fields and adds an Authorization header.",
+    ],
+    example: "For a 401, check the credential values, signature method required by the provider, and your system clock.",
+  },
+  {
+    title: "Get an OAuth 2.0 token with client credentials",
+    summary: "Obtain a Bearer token for a service account on each send.",
+    steps: [
+      "Set the client ID and client secret as separate session variables.",
+      "In Authorization, choose OAuth 2.0 (Client Credentials), enter the provider’s access token URL and variable names, and add scopes if required.",
+      "Use Basic Auth header unless the provider expects credentials in the token request’s form body.",
+      "Send the API request. The app fetches a fresh token, uses it once, and shows the API response. The credentials and token are kept out of the saved request.",
+    ],
+    example: "Use HTTPS for the token and API URLs. HTTP is accepted for local loopback servers used in testing.",
+  },
+  {
     title: "Trust a private CA for an HTTPS request",
     summary: "Verify an HTTPS server using a PEM CA file.",
     steps: [

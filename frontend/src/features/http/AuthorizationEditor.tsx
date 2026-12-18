@@ -10,6 +10,8 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         if (kind === "basic" || kind === "digest") onChange({ kind, usernameVariable: "", passwordVariable: "" });
         else if (kind === "bearer") onChange({ kind, tokenVariable: "" });
         else if (kind === "apiKey") onChange({ kind, name: "", valueVariable: "", location: "header" });
+        else if (kind === "oauth1") onChange({ kind, consumerKeyVariable: "", consumerSecretVariable: "", tokenVariable: "", tokenSecretVariable: "" });
+        else if (kind === "oauth2") onChange({ kind, tokenUrl: "", clientIdVariable: "", clientSecretVariable: "", scope: "", clientAuthentication: "basic" });
         else onChange({ kind: "none" });
       }}>
         <option value="none">No Auth</option>
@@ -17,6 +19,8 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         <option value="digest">Digest Auth</option>
         <option value="bearer">Bearer Token</option>
         <option value="apiKey">API Key</option>
+        <option value="oauth1">OAuth 1.0</option>
+        <option value="oauth2">OAuth 2.0 (Client Credentials)</option>
       </select>
     </label>
     {authorization.kind === "none" ? <p className="http-hint">No automatic credentials. You can still set headers or query parameters manually.</p>
@@ -46,6 +50,41 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
       </label>
       <VariableName label="Key value variable" value={authorization.valueVariable} disabled={disabled}
         onChange={(valueVariable) => onChange({ ...authorization, valueVariable })} />
+    </>}
+    {authorization.kind === "oauth1" && <>
+      <p className="http-hint">Signs each request with HMAC-SHA1 using credentials you already obtained from the provider.</p>
+      <VariableName label="Consumer key variable" value={authorization.consumerKeyVariable} disabled={disabled}
+        onChange={(consumerKeyVariable) => onChange({ ...authorization, consumerKeyVariable })} />
+      <VariableName label="Consumer secret variable" value={authorization.consumerSecretVariable} disabled={disabled}
+        onChange={(consumerSecretVariable) => onChange({ ...authorization, consumerSecretVariable })} />
+      <VariableName label="Access token variable" value={authorization.tokenVariable} disabled={disabled}
+        onChange={(tokenVariable) => onChange({ ...authorization, tokenVariable })} />
+      <VariableName label="Token secret variable" value={authorization.tokenSecretVariable} disabled={disabled}
+        onChange={(tokenSecretVariable) => onChange({ ...authorization, tokenSecretVariable })} />
+    </>}
+    {authorization.kind === "oauth2" && <>
+      <p className="http-hint">Fetches a new access token on each Send, then uses it to authorize the API request.</p>
+      <label className="http-label">Access token URL
+        <input className="http-input" value={authorization.tokenUrl} maxLength={16384} spellCheck={false} autoComplete="off"
+          placeholder="https://auth.example.com/token" disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, tokenUrl: event.target.value })} />
+      </label>
+      <VariableName label="Client ID variable" value={authorization.clientIdVariable} disabled={disabled}
+        onChange={(clientIdVariable) => onChange({ ...authorization, clientIdVariable })} />
+      <VariableName label="Client secret variable" value={authorization.clientSecretVariable} disabled={disabled}
+        onChange={(clientSecretVariable) => onChange({ ...authorization, clientSecretVariable })} />
+      <label className="http-label">Scope (optional)
+        <input className="http-input" value={authorization.scope} maxLength={1024} spellCheck={false} autoComplete="off"
+          placeholder="read write" disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, scope: event.target.value })} />
+      </label>
+      <label className="http-label">Send client credentials in
+        <select className="http-input" value={authorization.clientAuthentication} disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, clientAuthentication: event.target.value === "body" ? "body" : "basic" })}>
+          <option value="basic">Basic Auth header</option>
+          <option value="body">Form body</option>
+        </select>
+      </label>
     </>}
   </div>;
 }

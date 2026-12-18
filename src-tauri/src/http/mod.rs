@@ -2,13 +2,14 @@ mod authorization;
 mod certificates;
 mod curl;
 mod digest;
+mod oauth;
 mod scripts;
 mod snippets;
 mod templates;
 mod transport;
 mod urls;
 
-pub use authorization::{ApiKeyLocation, Authorization};
+pub use authorization::{ApiKeyLocation, Authorization, ClientAuthentication};
 pub use snippets::{Snippet, SnippetFormat};
 pub(crate) use templates::validate_template;
 
@@ -255,6 +256,12 @@ impl HttpEngine {
             ..HttpOutput::default()
         };
         let request = run_before(input.request, input.before, &mut output).await?;
+        if matches!(
+            request.authorization,
+            Authorization::OAuth1 { .. } | Authorization::OAuth2 { .. }
+        ) {
+            return Err("OAuth authorization is applied on Send. Code snippets are unavailable for this request.".into());
+        }
         let prepared = transport::prepare(&request, &output.variables)?;
         snippets::render(&prepared, format)
     }
