@@ -22,6 +22,33 @@ export function CollectionDialog({ title, busy, onClose, children }: {
   );
 }
 
+export function CollectionNameDialog({ initialName, busy, error, onClose, onSubmit }: {
+  initialName?: string; busy: boolean; error: string; onClose: () => void; onSubmit: (name: string) => void;
+}) {
+  const [name, setName] = useState(initialName ?? "");
+  const title = initialName === undefined ? "New collection" : "Rename collection";
+  return (
+    <CollectionDialog title={title} busy={busy} onClose={onClose}>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && name.trim()) onSubmit(name.trim());
+      }}>
+        <label className="dialog-field">Collection name
+          <input name="collection-name" autoFocus required maxLength={80} disabled={busy} value={name}
+            onChange={(event) => setName(event.target.value)} />
+        </label>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="button" type="button" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="button primary" disabled={busy || !name.trim()}>
+            {busy ? "Saving…" : initialName === undefined ? "Create collection" : "Save name"}
+          </button>
+        </div>
+      </form>
+    </CollectionDialog>
+  );
+}
+
 export function SaveRequestDialog({ collections, saved, busy, error, onClose, onSubmit }: {
   collections: Collection[] | undefined;
   saved: SavedRequest | undefined;

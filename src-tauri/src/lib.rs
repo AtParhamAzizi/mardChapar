@@ -28,6 +28,7 @@ pub fn run() -> tauri::Result<()> {
             commands::send_http,
             commands::curl_snippet,
             commands::list_collections,
+            commands::mutate_collection,
             commands::load_request,
             commands::save_request,
             commands::local_api,

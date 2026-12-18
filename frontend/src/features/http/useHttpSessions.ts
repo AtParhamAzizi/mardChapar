@@ -12,7 +12,7 @@ export type HttpSession = HttpInput & {
 };
 
 const empty: HttpSession = {
-  request: { method: "GET", url: "", path: [], query: [], headers: [], body: "", bodyMode: "none", timeoutMs: 30_000 },
+  request: { method: "GET", url: "", path: [], query: [], headers: [], body: "", bodyMode: "none", timeoutMs: 30_000, httpVersion: "auto" },
   before: "",
   after: "",
   variables: {},

@@ -1,6 +1,6 @@
 import { Plus, Save, Send, Terminal } from "lucide-react";
 import { useRef, useState } from "react";
-import { MAX_TEST_FILE_BYTES, type BodyMode, type RequestDraft } from "../../services/http";
+import { MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CurlPreview } from "./CurlPreview";
@@ -12,7 +12,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
-const sections = ["Query", "Path", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Code"] as const;
+const sections = ["Query", "Path", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
@@ -144,10 +144,20 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
           </div>
         )}
         {section === "Code" && <CurlPreview request={request} before={before} variables={variables} disabled={sending} />}
-        <label className="http-timeout">Timeout (ms)
-          <input className="http-input" type="number" min={100} max={120000} step={1} value={request.timeoutMs}
-            onChange={(event) => patchRequest({ timeoutMs: Number(event.target.value) })} disabled={sending} />
-        </label>
+        {section === "Settings" && <div className="http-editor">
+          <label className="http-label">HTTP version
+            <select className="http-input" value={request.httpVersion} disabled={sending}
+              onChange={(event) => patchRequest({ httpVersion: event.target.value as HttpVersion })}>
+              <option value="auto">Auto</option>
+              <option value="http1">HTTP/1.1</option>
+            </select>
+          </label>
+          <p className="http-hint">Auto negotiates the version with the server. Choose HTTP/1.1 to troubleshoot compatibility.</p>
+          <label className="http-timeout">Timeout (ms)
+            <input className="http-input" type="number" min={100} max={120000} step={1} value={request.timeoutMs}
+              onChange={(event) => patchRequest({ timeoutMs: Number(event.target.value) })} disabled={sending} />
+          </label>
+        </div>}
       </section>
       {session.error && <p role="alert" className="error">{session.error}</p>}
       {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}

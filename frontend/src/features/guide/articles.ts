@@ -56,6 +56,26 @@ export const articles = [
     example: "The path value north/42 is sent as north%2F42. Saved requests keep the placeholder and its value.",
   },
   {
+    title: "Configure request settings",
+    summary: "Set a request timeout and choose whether to use HTTP/1.1.",
+    steps: [
+      "In HTTP client, open Settings among the request tabs.",
+      "Adjust Timeout (ms), or choose HTTP/1.1 to troubleshoot HTTP/2 compatibility. Leave Auto selected for normal version negotiation.",
+      "Click Send and check the version next to the response status. Save the request to reuse its settings.",
+    ],
+    example: "Generate cURL from the Code tab to see the HTTP/1.1 option carried into the command.",
+  },
+  {
+    title: "Organize requests in collections",
+    summary: "Create a named group before saving requests to it.",
+    steps: [
+      "Open Collections in your workspace and choose New collection.",
+      "Enter a name and click Create collection. Choose that group when you save a request.",
+      "Click the pencil next to a collection name to rename it. Its saved requests stay in the collection.",
+    ],
+    example: "Create separate collections for Billing and Account API requests in the same workspace.",
+  },
+  {
     title: "Configure request headers",
     summary: "Choose common header names and turn individual rows on or off.",
     steps: [

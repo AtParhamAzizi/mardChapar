@@ -44,6 +44,16 @@ pub struct RequestDraft {
     pub body: String,
     pub body_mode: BodyMode,
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub http_version: HttpVersion,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpVersion {
+    #[default]
+    Auto,
+    Http1,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -74,6 +84,7 @@ pub struct HttpInput {
 pub struct ResponsePreview {
     pub status: u16,
     pub reason: &'static str,
+    pub http_version: &'static str,
     pub headers: Vec<Field>,
     pub body: String,
     pub truncated: bool,
@@ -117,14 +128,16 @@ pub struct AttemptMetrics {
 }
 
 pub struct HttpEngine {
-    client: OnceCell<reqwest::Client>,
+    auto_client: OnceCell<reqwest::Client>,
+    http1_client: OnceCell<reqwest::Client>,
     slots: Semaphore,
 }
 
 impl Default for HttpEngine {
     fn default() -> Self {
         Self {
-            client: OnceCell::new(),
+            auto_client: OnceCell::new(),
+            http1_client: OnceCell::new(),
             slots: Semaphore::new(4),
         }
     }
@@ -174,18 +187,7 @@ impl HttpEngine {
         }
         let request = run_before(request, before, output).await?;
         let prepared = transport::prepare(&request, &output.variables)?;
-        let client = self
-            .client
-            .get_or_try_init(|| async {
-                reqwest::Client::builder()
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .retry(reqwest::retry::never())
-                    .connect_timeout(Duration::from_secs(10))
-                    .build()
-            })
-            .await
-            .map_err(|_| "Could not initialize the HTTP transport.")?;
+        let client = self.client_for(prepared.http_version).await?;
         output.response =
             Some(transport::send(client, prepared, file_data, &mut output.attempt).await?);
         if !after.trim().is_empty() {
@@ -200,6 +202,28 @@ impl HttpEngine {
             output.apply_hook(Hook::After, result)?;
         }
         Ok(())
+    }
+
+    async fn client_for(&self, version: HttpVersion) -> Result<&reqwest::Client, String> {
+        let client = match version {
+            HttpVersion::Auto => &self.auto_client,
+            HttpVersion::Http1 => &self.http1_client,
+        };
+        client
+            .get_or_try_init(|| async {
+                let builder = reqwest::Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .retry(reqwest::retry::never())
+                    .connect_timeout(Duration::from_secs(10));
+                match version {
+                    HttpVersion::Auto => builder,
+                    HttpVersion::Http1 => builder.http1_only(),
+                }
+                .build()
+            })
+            .await
+            .map_err(|_| "Could not initialize the HTTP transport.".into())
     }
 
     pub async fn curl_snippet(&self, input: HttpInput) -> Result<String, String> {

@@ -2,12 +2,13 @@ use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{
-    Client, Method, Url,
+    Client, Method, Url, Version,
     header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 
 use super::{
-    AttemptMetrics, BodyMode, Field, RequestDraft, RequestHeader, ResponsePreview, Variables, urls,
+    AttemptMetrics, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader, ResponsePreview,
+    Variables, urls,
 };
 
 const MAX_FIELDS: usize = 32 * 1024;
@@ -113,6 +114,7 @@ pub(super) struct PreparedRequest {
     pub headers: HeaderMap,
     pub body: PreparedBody,
     pub timeout_ms: u64,
+    pub http_version: HttpVersion,
 }
 
 pub(super) enum PreparedBody {
@@ -158,6 +160,7 @@ pub(super) fn prepare(
         headers,
         body,
         timeout_ms: draft.timeout_ms,
+        http_version: draft.http_version,
     })
 }
 
@@ -236,6 +239,14 @@ async fn read_preview(
     started: Instant,
 ) -> Result<ResponsePreview, String> {
     let status = response.status();
+    let http_version = match response.version() {
+        Version::HTTP_09 => "HTTP/0.9",
+        Version::HTTP_10 => "HTTP/1.0",
+        Version::HTTP_11 => "HTTP/1.1",
+        Version::HTTP_2 => "HTTP/2",
+        Version::HTTP_3 => "HTTP/3",
+        _ => "",
+    };
     let headers = response
         .headers()
         .iter()
@@ -276,6 +287,7 @@ async fn read_preview(
     Ok(ResponsePreview {
         status: status.as_u16(),
         reason: status.canonical_reason().unwrap_or(""),
+        http_version,
         body,
         headers,
         truncated,

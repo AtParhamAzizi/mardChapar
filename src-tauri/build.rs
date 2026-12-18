@@ -7,6 +7,7 @@ fn main() {
             "send_http",
             "curl_snippet",
             "list_collections",
+            "mutate_collection",
             "load_request",
             "save_request",
             "local_api",

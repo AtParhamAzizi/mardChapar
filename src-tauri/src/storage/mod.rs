@@ -12,7 +12,9 @@ use sqlx::{
 };
 
 pub use analytics::{AnalyticsDashboard, AnalyticsRange, CallTotals};
-pub use collections::{Collection, CollectionTarget, RequestTemplate, SaveRequest, SavedRequest};
+pub use collections::{
+    Collection, CollectionChange, CollectionTarget, RequestTemplate, SaveRequest, SavedRequest,
+};
 pub use workspaces::{Theme, Workspace, WorkspaceChange, WorkspaceState};
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();

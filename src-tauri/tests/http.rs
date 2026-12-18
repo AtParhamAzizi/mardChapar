@@ -201,6 +201,35 @@ async fn rejects_missing_invalid_and_large_test_files_before_sending()
 }
 
 #[tokio::test]
+async fn forced_http1_is_kept_in_curl_and_exposes_the_response_version()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(1, |line, _, _| {
+        (
+            200,
+            serde_json::to_vec(&json!({"line": line})).expect("fixture JSON"),
+        )
+    })?;
+    let engine = HttpEngine::default();
+    let automatic = engine.curl_snippet(input("GET", &address)?).await?;
+    assert!(!automatic.contains("--http1.1"));
+    let draft = || -> Result<HttpInput, serde_json::Error> {
+        let mut draft = input("GET", &address)?;
+        draft.before = "mc.request.httpVersion = 'http1';".into();
+        draft.after = "mc.assert(mc.response.httpVersion === 'HTTP/1.1');".into();
+        Ok(draft)
+    };
+    let command = engine.curl_snippet(draft()?).await?;
+    assert!(command.contains(" --http1.1 "));
+    let result = engine.run(draft()?).await;
+    assert_eq!(result.error, None);
+    let response = result.response.expect("HTTP response");
+    assert_eq!(response.http_version, "HTTP/1.1");
+    let observed: Value = serde_json::from_str(&response.body)?;
+    assert_eq!(observed["line"], "GET / HTTP/1.1");
+    Ok(())
+}
+
+#[tokio::test]
 async fn sends_standard_and_custom_methods_to_loopback() -> Result<(), Box<dyn std::error::Error>> {
     let methods = [
         "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE", "PROPFIND",

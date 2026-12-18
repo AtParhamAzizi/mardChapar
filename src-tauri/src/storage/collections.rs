@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
+use sqlx::{FromRow, SqliteExecutor};
 
 use crate::http::RequestDraft;
 
@@ -45,6 +45,13 @@ pub enum CollectionTarget {
 }
 
 #[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CollectionChange {
+    Create { name: String },
+    Rename { id: i64, name: String },
+}
+
+#[derive(Deserialize)]
 pub struct SaveRequest {
     pub id: Option<i64>,
     pub name: String,
@@ -62,6 +69,41 @@ struct LibraryRow {
 }
 
 impl Store {
+    pub async fn mutate_collection(
+        &self,
+        workspace_id: i64,
+        change: CollectionChange,
+    ) -> Result<(), StoreError> {
+        match change {
+            CollectionChange::Create { name } => {
+                insert_collection(&self.pool, workspace_id, &name).await?;
+            }
+            CollectionChange::Rename { id, name } => {
+                let name = checked_name(&name)?;
+                let result = sqlx::query(
+                    "UPDATE collections SET name = ?, name_key = ? WHERE workspace_id = ? AND id = ?",
+                )
+                .bind(name)
+                .bind(name.to_lowercase())
+                .bind(workspace_id)
+                .bind(id)
+                .execute(&self.pool)
+                .await
+                .map_err(|error| {
+                    if error.as_database_error().is_some_and(|error| error.is_unique_violation()) {
+                        StoreError::DuplicateCollection
+                    } else {
+                        error.into()
+                    }
+                })?;
+                if result.rows_affected() == 0 {
+                    return Err(StoreError::MissingCollection);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn list_collections(&self, workspace_id: i64) -> Result<Vec<Collection>, StoreError> {
         let rows = sqlx::query_as::<_, LibraryRow>(
             "SELECT collections.id AS collection_id, collections.name AS collection_name,
@@ -121,27 +163,7 @@ impl Store {
                     .ok_or(StoreError::MissingCollection)?
             }
             CollectionTarget::New { name } => {
-                let name = checked_name(&name)?;
-                sqlx::query_scalar(
-                    "INSERT INTO collections (workspace_id, name, name_key)
-                     VALUES (?, ?, ?) ON CONFLICT (workspace_id, name_key) DO NOTHING RETURNING id",
-                )
-                .bind(workspace_id)
-                .bind(name)
-                .bind(name.to_lowercase())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(|error| {
-                    if error
-                        .as_database_error()
-                        .is_some_and(|error| error.is_foreign_key_violation())
-                    {
-                        StoreError::MissingWorkspace
-                    } else {
-                        error.into()
-                    }
-                })?
-                .ok_or(StoreError::DuplicateCollection)?
+                insert_collection(&mut *tx, workspace_id, &name).await?
             }
         };
         let id = if let Some(id) = input.id {
@@ -200,6 +222,34 @@ impl Store {
             content: serde_json::from_str(&content).map_err(StoreError::RequestData)?,
         })
     }
+}
+
+async fn insert_collection<'database>(
+    database: impl SqliteExecutor<'database>,
+    workspace_id: i64,
+    name: &str,
+) -> Result<i64, StoreError> {
+    let name = checked_name(name)?;
+    sqlx::query_scalar(
+        "INSERT INTO collections (workspace_id, name, name_key)
+         VALUES (?, ?, ?) ON CONFLICT (workspace_id, name_key) DO NOTHING RETURNING id",
+    )
+    .bind(workspace_id)
+    .bind(name)
+    .bind(name.to_lowercase())
+    .fetch_optional(database)
+    .await
+    .map_err(|error| {
+        if error
+            .as_database_error()
+            .is_some_and(|error| error.is_foreign_key_violation())
+        {
+            StoreError::MissingWorkspace
+        } else {
+            error.into()
+        }
+    })?
+    .ok_or(StoreError::DuplicateCollection)
 }
 
 fn checked_name(name: &str) -> Result<&str, StoreError> {

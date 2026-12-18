@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Field = { name: string; value: string };
 export type RequestHeader = Field & { disabled?: boolean };
 export type BodyMode = "none" | "text" | "json" | "xml" | "html" | "javascript" | "form" | "binary";
+export type HttpVersion = "auto" | "http1";
 export const MAX_TEST_FILE_BYTES = 1024 * 1024;
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json };
 export type Variables = Record<string, Json>;
@@ -16,6 +17,7 @@ export type RequestDraft = {
   body: string;
   bodyMode: BodyMode;
   timeoutMs: number;
+  httpVersion: HttpVersion;
 };
 
 export type HttpInput = { request: RequestDraft; before: string; after: string; variables: Variables };
@@ -23,6 +25,7 @@ export type HttpInput = { request: RequestDraft; before: string; after: string; 
 export type ResponsePreview = {
   status: number;
   reason: string;
+  httpVersion: string;
   headers: Field[];
   body: string;
   truncated: boolean;

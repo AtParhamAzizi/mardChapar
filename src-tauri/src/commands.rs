@@ -7,8 +7,8 @@ use tokio::sync::OnceCell;
 use crate::http::{HttpEngine, HttpInput, HttpOutput};
 use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
-    AnalyticsDashboard, AnalyticsRange, Collection, SaveRequest, SavedRequest, Store, StoreError,
-    WorkspaceChange, WorkspaceState,
+    AnalyticsDashboard, AnalyticsRange, Collection, CollectionChange, SaveRequest, SavedRequest,
+    Store, StoreError, WorkspaceChange, WorkspaceState,
 };
 
 pub struct DesktopState {
@@ -173,6 +173,19 @@ pub async fn list_collections(
         .store()
         .await?
         .list_collections(workspace_id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn mutate_collection(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    change: CollectionChange,
+) -> Result<(), CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .mutate_collection(workspace_id, change)
         .await?)
 }
 

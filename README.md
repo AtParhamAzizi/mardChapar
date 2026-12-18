@@ -19,6 +19,8 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 3. In **Post-response**, click **Insert status 200 test**. Click **Send**, then look for **PASS** under **Tests & logs**. Save again to keep the script.
 4. Open **Collections → Getting started → Local greeting** to reopen the saved request. This works after restarting the app, too.
 
+Use **Collections → New collection** to create a group before adding requests. Use the pencil next to a collection name to rename it; its saved requests stay in the same group.
+
 ## HTTP and JavaScript
 
 Set the method and URL, configure the request, then click **Send**. For example, use `http://localhost:8080/{{route}}` with this **Pre-request** script:
@@ -50,6 +52,10 @@ Put query parameters directly in the URL or add rows in **Query**. Table rows ar
 In **Headers**, start typing a name to see suggestions, or enter a custom header. Clear a row’s checkbox to omit it from Send and generated cURL. Saved requests remember which rows are enabled. A body format sets the default `Content-Type`; an enabled `Content-Type` row overrides it. The transport handles request framing.
 
 To send a test fixture, select **Body → Binary file → Choose test file**. Files up to 1 MiB are sent as raw bytes to your request URL. The default `Content-Type` is `application/octet-stream`; set it to `text/csv` or `application/json` if your endpoint expects that format. Saved requests keep the body format, so choose the file again when you reopen one.
+
+### Request settings
+
+Open **Settings** inside the request editor to set its timeout or choose an HTTP version. **Auto** negotiates the protocol with the server. Choose **HTTP/1.1** if an endpoint or intermediary has trouble with HTTP/2. The response shows the version it used, and generated cURL includes `--http1.1` when selected. Saved requests keep both settings.
 
 ### Generate a cURL command
 

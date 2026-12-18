@@ -22,6 +22,7 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
         <h2>Response</h2>
         {response && <div className="http-response-meta" role="status">
           <strong className={response.status >= 400 ? "http-failed" : "http-passed"}>{response.status} {response.reason}</strong>
+          {response.httpVersion && <span>{response.httpVersion}</span>}
           <span>{response.elapsedMs.toLocaleString()} ms</span>
           <span>{response.previewBytes.toLocaleString()} B{response.truncated ? " preview" : ""}</span>
           {tests.length > 0 && <span className={failed ? "http-failed" : "http-passed"}>{tests.length - failed}/{tests.length} tests passed</span>}

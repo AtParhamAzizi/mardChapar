@@ -195,6 +195,12 @@ def save_quick_start(app, origin):
     app.button("Add row")
     app.type('[aria-label="Path parameters name 1"]', "name")
     app.type('[aria-label="Path parameters value 1"]', "Ada/Bea")
+    app.button("Settings", "//div[@aria-label='Request sections']")
+    app.js("""
+        const version = document.querySelector('.http-editor select');
+        version.value = 'http1';
+        version.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
     app.button("Send")
     wait_until(lambda: app.find('[aria-label="Response body"]'), "first quick start response")
     assert "/quick/Ada%2FBea" in app.js("""return document.querySelector('[aria-label="Response body"]').textContent""")
@@ -224,6 +230,13 @@ def reopen_quick_start(app, origin):
     assert app.js("""return document.querySelector('[aria-label="Request URL"]').value""") == origin.removeprefix("http://") + "/quick/:name"
     app.button("Path")
     assert app.js("""return document.querySelector('[aria-label="Path parameters value 1"]').value""") == "Ada/Bea"
+    app.button("Settings", "//div[@aria-label='Request sections']")
+    assert app.js("return document.querySelector('.http-editor select').value") == "http1"
+    app.button("Code")
+    app.button("Generate cURL")
+    preview = '[aria-label="cURL command"]'
+    wait_until(lambda: app.find(preview), "cURL with saved request settings")
+    assert "--http1.1" in app.js("return document.querySelector(" + json.dumps(preview) + ").value")
     app.button("Post-response")
     assert 'mc.test("Status is 200"' in app.js("""return document.querySelector('[aria-label="Post-response JavaScript"]').value""")
     app.button("Send")
@@ -365,6 +378,20 @@ def verify_test_file(app, origin):
         assert json.loads(replay.stdout) == observed
 
 
+def verify_collection_management(app):
+    wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
+               "No collections yet. Create a collection or save a request to get started.",
+               "an isolated workspace with no collections")
+    app.button("New collection")
+    app.type('dialog input[name="collection-name"]', "Scratch")
+    app.button("Create collection", "//dialog")
+    app.click('[aria-label="Rename collection Scratch"]')
+    app.type('dialog input[name="collection-name"]', "Examples", clear=True)
+    app.button("Save name", "//dialog")
+    wait_until(lambda: app.find('[aria-label="Rename collection Examples"]'), "renamed collection")
+    assert "No saved requests yet." in app.js("return document.querySelector('.http-card').textContent")
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -445,9 +472,7 @@ def run():
                 assert app.js("return document.querySelectorAll('select option').length") == 2
                 assert app.js("return getComputedStyle(document.querySelector('.desktop')).display") == "grid"
                 app.button("Collections")
-                wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
-                           "No collections yet. Save a request and choose New collection to start.",
-                           "an isolated workspace with no collections")
+                verify_collection_management(app)
                 app.button("Overview")
                 app.click("//li/button[.//strong[text()='Personal']]", "xpath")
                 app.heading("Personal")
@@ -460,7 +485,7 @@ def run():
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP, JavaScript, header toggles and binary test files over loopback; collection save, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP settings, JavaScript, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,9 @@
 use mardchapar::{
-    http::{BodyMode, Field, RequestDraft, RequestHeader},
-    storage::{CollectionTarget, RequestTemplate, SaveRequest, Store, StoreError, WorkspaceChange},
+    http::{BodyMode, Field, HttpVersion, RequestDraft, RequestHeader},
+    storage::{
+        CollectionChange, CollectionTarget, RequestTemplate, SaveRequest, Store, StoreError,
+        WorkspaceChange,
+    },
 };
 use tempfile::tempdir;
 
@@ -23,6 +26,7 @@ fn input(target: CollectionTarget) -> SaveRequest {
                 body_mode: BodyMode::None,
                 body: String::new(),
                 timeout_ms: 2000,
+                http_version: Default::default(),
             },
             before: "mc.setHeader('Accept', 'application/json');".into(),
             after: "mc.test('Status is 200', () => mc.response.status === 200);".into(),
@@ -46,6 +50,7 @@ fn reads_legacy_request_templates() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert!(saved.request.path.is_empty());
     assert!(!saved.request.headers[0].disabled);
+    assert!(matches!(saved.request.http_version, HttpVersion::Auto));
     Ok(())
 }
 
@@ -72,6 +77,7 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     change.content.request.body_mode = BodyMode::Json;
     change.content.request.body = r#"{"hello":"world"}"#.into();
     change.content.request.headers[0].disabled = true;
+    change.content.request.http_version = HttpVersion::Http1;
     store.save_request(workspace, change).await?;
     drop(store);
 
@@ -89,8 +95,77 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     assert_eq!(loaded.content.request.body, r#"{"hello":"world"}"#);
     assert_eq!(loaded.content.request.headers[0].value, "Bearer {{token}}");
     assert!(loaded.content.request.headers[0].disabled);
+    assert!(matches!(
+        loaded.content.request.http_version,
+        HttpVersion::Http1
+    ));
     assert_eq!(loaded.content.before, initial.content.before);
     assert_eq!(loaded.content.after, initial.content.after);
+    Ok(())
+}
+
+#[tokio::test]
+async fn creates_empty_collections_and_renames_them_within_a_workspace()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let path = directory.path().join("workspace.sqlite3");
+    let store = Store::open(&path).await?;
+    let workspace = store.snapshot().await?.active_workspace_id;
+    let other = store
+        .mutate(WorkspaceChange::Create {
+            name: "Other".into(),
+        })
+        .await?
+        .active_workspace_id;
+    let create = |name: &str| CollectionChange::Create { name: name.into() };
+    store
+        .mutate_collection(workspace, create("Examples"))
+        .await?;
+    store
+        .mutate_collection(workspace, create("Reference"))
+        .await?;
+    assert!(matches!(
+        store.mutate_collection(workspace, create("examples")).await,
+        Err(StoreError::DuplicateCollection)
+    ));
+    assert!(matches!(
+        store.mutate_collection(-1, create("Examples")).await,
+        Err(StoreError::MissingWorkspace)
+    ));
+    let library = store.list_collections(workspace).await?;
+    let examples = &library[0];
+    assert_eq!(examples.name, "Examples");
+    assert!(examples.requests.is_empty());
+    let id = examples.id;
+    let rename = |name: &str| CollectionChange::Rename {
+        id,
+        name: name.into(),
+    };
+    let saved = store
+        .save_request(workspace, input(CollectionTarget::Existing { id }))
+        .await?;
+    assert!(matches!(
+        store
+            .mutate_collection(workspace, rename(" reference "))
+            .await,
+        Err(StoreError::DuplicateCollection)
+    ));
+    assert!(matches!(
+        store.mutate_collection(other, rename("Playground")).await,
+        Err(StoreError::MissingCollection)
+    ));
+    store
+        .mutate_collection(workspace, rename(" Playground "))
+        .await?;
+    drop(store);
+
+    let store = Store::open(&path).await?;
+    let library = store.list_collections(workspace).await?;
+    assert_eq!(library[0].name, "Playground");
+    assert_eq!(library[0].id, id);
+    assert_eq!(library[0].requests[0].id, saved.id);
+    assert_eq!(library[1].name, "Reference");
+    assert!(store.list_collections(other).await?.is_empty());
     Ok(())
 }
 

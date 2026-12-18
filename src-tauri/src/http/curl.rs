@@ -2,7 +2,10 @@ use std::fmt::Write;
 
 use reqwest::Method;
 
-use super::transport::{PreparedBody, PreparedRequest};
+use super::{
+    HttpVersion,
+    transport::{PreparedBody, PreparedRequest},
+};
 
 pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
     let mut command = String::new();
@@ -19,6 +22,9 @@ pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
         command.push_str(" | ");
     }
     command.push_str("curl --disable --globoff --noproxy '*'");
+    if matches!(request.http_version, HttpVersion::Http1) {
+        command.push_str(" --http1.1");
+    }
     let seconds = request.timeout_ms / 1000;
     let millis = request.timeout_ms % 1000;
     write!(command, " --max-time {seconds}.{millis:03}")
