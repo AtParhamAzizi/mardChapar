@@ -7,7 +7,7 @@ use super::{
     transport::{PreparedBody, PreparedRequest},
 };
 
-pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
+pub(super) fn render(request: &PreparedRequest<'_>) -> Result<String, String> {
     let mut command = String::new();
     let has_body = !matches!(request.body, PreparedBody::None);
     if has_body && request.method == Method::HEAD {
@@ -31,6 +31,13 @@ pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
         .map_err(|_| "Could not format the cURL command.")?;
     if request.method == Method::HEAD {
         command.push_str(" --head");
+    }
+    if request.digest.is_some() {
+        command.push_str(concat!(
+            " --digest --user ",
+            "\"${MARDCHAPAR_DIGEST_USERNAME:?Set MARDCHAPAR_DIGEST_USERNAME}:",
+            "${MARDCHAPAR_DIGEST_PASSWORD?Set MARDCHAPAR_DIGEST_PASSWORD}\"",
+        ));
     }
     flag(&mut command, "--request", request.method.as_str());
     for (name, value) in &request.headers {

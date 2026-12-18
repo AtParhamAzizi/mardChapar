@@ -63,6 +63,7 @@ export function CodePreview({ request, before, variables, disabled }: Draft & { 
         </select>
       </label>
       {format !== "curl" && <p className="http-hint">Uses HTTP/1.1 and the {formats[format]} standard library.</p>}
+      {request.authorization.kind === "digest" && <p className="http-hint">Digest Auth uses cURL. Set <code>MARDCHAPAR_DIGEST_USERNAME</code> and <code>MARDCHAPAR_DIGEST_PASSWORD</code> in your shell before running the command.</p>}
       <button className="button self-start" type="button" onClick={() => void generate()}
         disabled={working || disabled || !request.url.trim()}>
         {working ? "Generating…" : `Generate ${formats[format]}`}

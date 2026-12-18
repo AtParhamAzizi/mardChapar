@@ -1,6 +1,10 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -34,6 +38,16 @@ fn serve(
 fn serve_bytes(
     requests: usize,
     respond: impl Fn(&str, &[String], &[u8]) -> (u16, Vec<u8>) + Send + 'static,
+) -> std::io::Result<String> {
+    serve_with_headers(requests, move |line, headers, body| {
+        let (status, response) = respond(line, headers, body);
+        (status, response, "")
+    })
+}
+
+fn serve_with_headers(
+    requests: usize,
+    respond: impl Fn(&str, &[String], &[u8]) -> (u16, Vec<u8>, &'static str) + Send + 'static,
 ) -> std::io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = format!("http://{}", listener.local_addr()?);
@@ -75,10 +89,10 @@ fn serve_bytes(
                 .unwrap_or(0);
             let mut body = vec![0; length];
             reader.read_exact(&mut body)?;
-            let (status, response) = respond(line.trim_end(), &headers, &body);
+            let (status, response, extra) = respond(line.trim_end(), &headers, &body);
             write!(
                 socket,
-                "HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Fixture: loopback\r\n\r\n",
+                "HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Fixture: loopback\r\n{extra}\r\n",
                 response.len(),
             )?;
             if !line.starts_with("HEAD ") {
@@ -141,6 +155,66 @@ async fn authorization_resolves_session_values() -> Result<(), Box<dyn std::erro
             .error
             .is_some_and(|error| error.contains("Disable the Authorization"))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn digest_auth_retries_a_supported_challenge_at_most_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for (offers, expected_attempts) in [
+        (
+            concat!(
+                "WWW-Authenticate: Basic realm=\"example\"\r\n",
+                "WWW-Authenticate: Digest realm=\"example\", nonce=\"fixture\", qop=\"auth-int\"\r\n",
+            ),
+            1,
+        ),
+        (
+            concat!(
+                "WWW-Authenticate: Digest realm=\"example\", nonce=\"weak\", qop=\"auth\", algorithm=MD5\r\n",
+                "WWW-Authenticate: Digest realm=\"example\", nonce=\"fixture\", qop=\"auth\", algorithm=SHA-256\r\n",
+            ),
+            2,
+        ),
+    ] {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&attempts);
+        let address = serve_with_headers(3, move |_, headers, _| {
+            let count = seen.fetch_add(1, Ordering::Relaxed);
+            let auth = headers
+                .iter()
+                .find_map(|row| row.strip_prefix("authorization: "));
+            let response = json!({"first": count == 0, "auth": auth});
+            (
+                401,
+                serde_json::to_vec(&response).expect("fixture JSON"),
+                offers,
+            )
+        })?;
+        let mut draft = input("GET", &address)?;
+        draft.request.authorization = Authorization::Digest {
+            username_variable: "user".into(),
+            password_variable: "password".into(),
+        };
+        draft.variables.insert("user".into(), json!("alice"));
+        draft
+            .variables
+            .insert("password".into(), json!("fixture-password"));
+        let result = engine.run(draft).await;
+        assert_eq!(result.error, None);
+        let response = result.response.expect("HTTP response");
+        assert_eq!(response.status, 401);
+        assert_eq!(attempts.load(Ordering::Relaxed), expected_attempts);
+        let observed: Value = serde_json::from_str(&response.body)?;
+        if expected_attempts == 1 {
+            assert_eq!(observed, json!({"first": true, "auth": null}));
+        } else {
+            let header = observed["auth"].as_str().expect("Digest header");
+            assert!(header.starts_with("Digest "));
+            assert!(header.contains("algorithm=SHA-256") && !header.contains("fixture-password"));
+        }
+    }
     Ok(())
 }
 

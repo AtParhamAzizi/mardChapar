@@ -77,6 +77,17 @@ export const articles = [
     example: "If the API expects an X-API-Key header, select Header, enter X-API-Key as the key name, and use service-key as the key value variable.",
   },
   {
+    title: "Answer a Digest Auth challenge",
+    summary: "Use session credentials to authenticate to a server that requires HTTP Digest.",
+    steps: [
+      "Set username and password values under Variables. In Authorization, select Digest Auth and enter the variable names.",
+      "Disable any manual Authorization header and send the request. The client retries once when the server sends a supported Digest challenge. The response panel shows the final response.",
+      "The client supports MD5, SHA-256, and SHA-512-256 with qop=auth, and legacy challenges without qop. A server that requires auth-int alone will return 401.",
+      "For code generation, select cURL and set MARDCHAPAR_DIGEST_USERNAME and MARDCHAPAR_DIGEST_PASSWORD in the shell that runs the command.",
+    ],
+    example: "If the server still responds with 401, check the WWW-Authenticate response header and confirm your credentials.",
+  },
+  {
     title: "Trust a private CA for an HTTPS request",
     summary: "Verify an HTTPS server using a PEM CA file.",
     steps: [

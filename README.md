@@ -65,6 +65,8 @@ Under **Variables**, set a name and value for each credential. In **Authorizatio
 
 For **API Key**, enter the name your provider expects (such as `X-API-Key`) and choose the required location: **Header** or **Query parameter**. Enter the session variable name in **Key value variable**. Remove any matching query parameter from the URL or Query tab, or disable a matching Headers row before sending.
 
+**Digest Auth** uses username and password variables and retries once after a supported `401` Digest challenge. It supports MD5, SHA-256, and SHA-512-256 with `qop=auth` or legacy challenges without `qop`; servers that require only `auth-int` are unsupported. Digest snippets use cURL and read `MARDCHAPAR_DIGEST_USERNAME` and `MARDCHAPAR_DIGEST_PASSWORD` from the shell.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import socket
@@ -13,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import ProxyHandler, Request, build_opener, parse_http_list, parse_keqv_list
 
 
 class WebDriverError(Exception):
@@ -110,6 +111,9 @@ class EchoHandler(BaseHTTPRequestHandler):
 
     def echo(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path.partition("?")[0] == "/digest":
+            self.digest(body)
+            return
         data = json.dumps({
             "method": self.command, "path": self.path, "body": body.decode(errors="replace"),
             "hex": body.hex(), "contentType": self.headers.get("Content-Type"),
@@ -125,6 +129,34 @@ class EchoHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def digest(self, body):
+        realm, nonce = "local, fixture", "offline-nonce"
+        username, password = "fixture-user", "fixture-password"
+        scheme, _, fields = (self.headers.get("Authorization") or "").partition(" ")
+        values = parse_keqv_list(parse_http_list(fields)) if scheme == "Digest" else {}
+
+        def hash_text(value):
+            return hashlib.sha256(value.encode()).hexdigest()
+
+        identity = hash_text(f"{username}:{realm}:{password}")
+        target = hash_text(f"{self.command}:{self.path}")
+        cnonce = values.get("cnonce")
+        expected = hash_text(f"{identity}:{nonce}:00000001:{cnonce}:auth:{target}")
+        authenticated = (
+            cnonce and values.get("username") == username and values.get("realm") == realm
+            and values.get("nonce") == nonce and values.get("uri") == self.path
+            and values.get("opaque") == "fixture, opaque" and values.get("qop") == "auth"
+            and values.get("nc") == "00000001" and values.get("response") == expected
+        )
+        self.send_response(200 if authenticated else 401)
+        self.send_header("Content-Type", "application/json")
+        if not authenticated:
+            self.send_header("WWW-Authenticate", 'Basic realm="fallback"')
+            self.send_header("WWW-Authenticate",
+                             f'Digest realm="{realm}", nonce="{nonce}", algorithm=SHA-256, qop="auth", opaque="fixture, opaque"')
+        self.end_headers()
+        self.wfile.write(json.dumps({"authenticated": bool(authenticated), "body": body.decode()}).encode())
 
 
 @contextmanager
@@ -495,6 +527,52 @@ def verify_api_key(app, origin):
     check_response({"path": "/api-key?api_key=fixture%2Bkey", "key": None})
 
 
+def verify_digest(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    app.type('[aria-label="Request URL"]', origin + "/digest?term=a%2Bb")
+    app.js("""
+        const method = document.querySelector('[aria-label="HTTP method"]');
+        method.value = 'POST';
+        method.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.button("Variables")
+    credentials = {"digest-user": "fixture-user", "digest-secret": "fixture-password"}
+    for name, value in credentials.items():
+        app.type('.http-editor input:not([type="password"])', name)
+        app.type('.http-editor input[type="password"]', value)
+        app.button("Set variable")
+    app.button("Authorization")
+    app.js("""
+        const auth = document.querySelector('.http-editor select');
+        auth.value = 'digest';
+        auth.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type(".http-editor label:nth-of-type(2) input", "digest-user")
+    app.type(".http-editor label:nth-of-type(3) input", "digest-secret")
+    app.button("Body")
+    app.js("""
+        const format = document.querySelector('.http-editor select');
+        format.value = 'text';
+        format.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type('[aria-label="Request body"]', "digest payload")
+    app.button("Send")
+    wait_until(lambda: app.find('[aria-label="Response body"]'), "Digest response")
+    expected = {"authenticated": True, "body": "digest payload"}
+    assert json.loads(app.js("""return document.querySelector('[aria-label="Response body"]').textContent""")) == expected
+
+    app.button("Code")
+    app.button("Generate cURL")
+    wait_until(lambda: app.find('[aria-label="cURL command"]'), "Digest cURL preview")
+    command = app.js("""return document.querySelector('[aria-label="cURL command"]').value""")
+    assert all(value not in command for value in credentials.values())
+    env = {**os.environ, "MARDCHAPAR_DIGEST_USERNAME": credentials["digest-user"],
+           "MARDCHAPAR_DIGEST_PASSWORD": credentials["digest-secret"]}
+    replay = subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True, timeout=5, env=env)
+    assert json.loads(replay.stdout) == expected
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -598,6 +676,7 @@ def run():
                 verify_test_file(app, origin)
                 verify_tls_authorization(app)
                 verify_api_key(app, origin)
+                verify_digest(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

@@ -23,10 +23,16 @@ pub struct Snippet {
     pub needs_test_file: bool,
 }
 
-pub(super) fn render(request: &PreparedRequest, format: SnippetFormat) -> Result<Snippet, String> {
+pub(super) fn render(
+    request: &PreparedRequest<'_>,
+    format: SnippetFormat,
+) -> Result<Snippet, String> {
     let text = match format {
         SnippetFormat::Curl => curl::render(request)?,
         SnippetFormat::Python | SnippetFormat::Node => {
+            if request.digest.is_some() {
+                return Err("Choose cURL to generate a snippet for Digest authorization.".into());
+            }
             if request.method == Method::CONNECT {
                 return Err("Python and Node.js previews do not support CONNECT tunnels.".into());
             }
@@ -51,7 +57,7 @@ pub(super) fn render(request: &PreparedRequest, format: SnippetFormat) -> Result
     })
 }
 
-fn render_native(request: &PreparedRequest, format: SnippetFormat) -> Result<String, String> {
+fn render_native(request: &PreparedRequest<'_>, format: SnippetFormat) -> Result<String, String> {
     let target = if let Some(query) = request.url.query() {
         format!("{}?{query}", request.url.path())
     } else {

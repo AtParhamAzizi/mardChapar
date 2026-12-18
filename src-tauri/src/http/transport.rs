@@ -2,13 +2,13 @@ use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{
-    Client, Method, Url, Version,
-    header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
+    Client, Method, Request, Response, StatusCode, Url, Version,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 
 use super::{
     AttemptMetrics, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader, ResponsePreview,
-    Variables, urls,
+    Variables, digest, urls,
 };
 
 const MAX_FIELDS: usize = 32 * 1024;
@@ -108,10 +108,11 @@ fn build_headers(fields: &[RequestHeader], variables: &Variables) -> Result<Head
     Ok(headers)
 }
 
-pub(super) struct PreparedRequest {
+pub(super) struct PreparedRequest<'a> {
     pub method: Method,
     pub url: Url,
     pub headers: HeaderMap,
+    pub digest: Option<digest::Credentials<'a>>,
     pub body: PreparedBody,
     pub timeout_ms: u64,
     pub http_version: HttpVersion,
@@ -123,10 +124,10 @@ pub(super) enum PreparedBody {
     File,
 }
 
-pub(super) fn prepare(
+pub(super) fn prepare<'a>(
     draft: &RequestDraft,
-    variables: &Variables,
-) -> Result<PreparedRequest, String> {
+    variables: &'a Variables,
+) -> Result<PreparedRequest<'a>, String> {
     check_draft_size(draft)?;
     if !(100..=120_000).contains(&draft.timeout_ms) {
         return Err("Timeout must be between 100 and 120,000 milliseconds.".into());
@@ -136,9 +137,12 @@ pub(super) fn prepare(
     let mut url = urls::prepare(draft, variables)?;
 
     let mut headers = build_headers(&draft.headers, variables)?;
-    draft
+    let digest = draft
         .authorization
         .apply(&mut headers, &mut url, variables)?;
+    if digest.is_some() && method == Method::CONNECT {
+        return Err("Digest authorization does not support CONNECT requests.".into());
+    }
     let body = match draft.body_mode {
         BodyMode::None => PreparedBody::None,
         BodyMode::Binary => PreparedBody::File,
@@ -161,6 +165,7 @@ pub(super) fn prepare(
         method,
         url,
         headers,
+        digest,
         body,
         timeout_ms: draft.timeout_ms,
         http_version: draft.http_version,
@@ -183,24 +188,26 @@ fn decode_file(file_data: Option<String>) -> Result<Vec<u8>, String> {
 
 pub(super) async fn send(
     client: &Client,
-    prepared: PreparedRequest,
+    prepared: PreparedRequest<'_>,
     file_data: Option<String>,
     attempt: &mut Option<AttemptMetrics>,
 ) -> Result<ResponsePreview, String> {
     let request = client
         .request(prepared.method, prepared.url)
-        .headers(prepared.headers)
-        .timeout(Duration::from_millis(prepared.timeout_ms));
+        .headers(prepared.headers);
     let request = match prepared.body {
         PreparedBody::None => request,
         PreparedBody::Text(text) => request.body(text),
         PreparedBody::File => request.body(decode_file(file_data)?),
     };
+    let request = request.build().map_err(network_error)?;
     let started = Instant::now();
-    let result = match request.send().await {
-        Ok(response) => read_preview(response, started).await,
-        Err(error) => Err(network_error(error)),
-    };
+    let result = tokio::time::timeout(Duration::from_millis(prepared.timeout_ms), async {
+        let response = exchange(client, request, prepared.digest).await?;
+        read_preview(response, started).await
+    })
+    .await
+    .unwrap_or_else(|_| Err("The HTTP request timed out.".into()));
     *attempt = Some(AttemptMetrics {
         status: result.as_ref().ok().map(|response| response.status),
         elapsed_ms: result
@@ -208,6 +215,29 @@ pub(super) async fn send(
             .map_or_else(|_| elapsed_ms(started), |response| response.elapsed_ms),
     });
     result
+}
+
+async fn exchange(
+    client: &Client,
+    request: Request,
+    digest: Option<digest::Credentials<'_>>,
+) -> Result<Response, String> {
+    let Some(digest) = digest else {
+        return client.execute(request).await.map_err(network_error);
+    };
+    let mut retry = request
+        .try_clone()
+        .ok_or("Digest authorization requires a request body that can be sent twice.")?;
+    let response = client.execute(request).await.map_err(network_error)?;
+    if response.status() != StatusCode::UNAUTHORIZED {
+        return Ok(response);
+    }
+    let Some(value) = digest.respond(response.headers(), &retry) else {
+        return Ok(response);
+    };
+    drop(response);
+    retry.headers_mut().insert(AUTHORIZATION, value);
+    client.execute(retry).await.map_err(network_error)
 }
 
 fn elapsed_ms(started: Instant) -> u64 {

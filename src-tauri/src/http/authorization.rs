@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Variables, urls::MAX_URL, valid_variable_name};
+use super::{Variables, digest, urls::MAX_URL, valid_variable_name};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +27,10 @@ pub enum Authorization {
         username_variable: String,
         password_variable: String,
     },
+    Digest {
+        username_variable: String,
+        password_variable: String,
+    },
     Bearer {
         token_variable: String,
     },
@@ -45,6 +49,10 @@ impl Authorization {
         let valid = match self {
             Self::None => true,
             Self::Basic {
+                username_variable,
+                password_variable,
+            }
+            | Self::Digest {
                 username_variable,
                 password_variable,
             } => valid(username_variable) && valid(password_variable),
@@ -74,20 +82,38 @@ impl Authorization {
         Ok(())
     }
 
-    pub(super) fn apply(
+    pub(super) fn apply<'a>(
         &self,
         headers: &mut HeaderMap,
         url: &mut Url,
-        variables: &Variables,
-    ) -> Result<(), String> {
+        variables: &'a Variables,
+    ) -> Result<Option<digest::Credentials<'a>>, String> {
         self.validate()?;
         let value = match self {
-            Self::None => return Ok(()),
+            Self::None => return Ok(None),
             Self::ApiKey {
                 name,
                 value_variable,
                 location,
-            } => return apply_api_key(headers, url, variables, name, value_variable, *location),
+            } => {
+                apply_api_key(headers, url, variables, name, value_variable, *location)?;
+                return Ok(None);
+            }
+            Self::Digest {
+                username_variable,
+                password_variable,
+            } => {
+                check_authorization_header(headers)?;
+                let username = credential(variables, username_variable)?;
+                let password = credential(variables, password_variable)?;
+                if username.is_empty() || username.contains(':') {
+                    return Err(
+                        "A Digest auth username must be non-empty and cannot contain a colon."
+                            .into(),
+                    );
+                }
+                return Ok(Some(digest::Credentials { username, password }));
+            }
             Self::Basic {
                 username_variable,
                 password_variable,
@@ -115,7 +141,8 @@ impl Authorization {
                 format!("Bearer {token}")
             }
         };
-        insert_sensitive_header(headers, AUTHORIZATION, &value)
+        insert_sensitive_header(headers, AUTHORIZATION, &value)?;
+        Ok(None)
     }
 }
 

@@ -1,6 +1,7 @@
 mod authorization;
 mod certificates;
 mod curl;
+mod digest;
 mod scripts;
 mod snippets;
 mod templates;
