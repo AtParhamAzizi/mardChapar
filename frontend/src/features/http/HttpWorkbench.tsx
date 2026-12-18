@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
-import { CurlPreview } from "./CurlPreview";
+import { CodePreview } from "./CodePreview";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 
@@ -143,7 +143,7 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
             </> : <p className="http-hint">No session variables yet.</p>}
           </div>
         )}
-        {section === "Code" && <CurlPreview request={request} before={before} variables={variables} disabled={sending} />}
+        {section === "Code" && <CodePreview request={request} before={before} variables={variables} disabled={sending} />}
         {section === "Settings" && <div className="http-editor">
           <label className="http-label">HTTP version
             <select className="http-input" value={request.httpVersion} disabled={sending}

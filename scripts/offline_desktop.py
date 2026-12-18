@@ -113,6 +113,7 @@ class EchoHandler(BaseHTTPRequestHandler):
             "method": self.command, "path": self.path, "body": body.decode(errors="replace"),
             "hex": body.hex(), "contentType": self.headers.get("Content-Type"),
             "marker": self.headers.get("X-Demo"),
+            "tags": self.headers.get_all("X-Tag") or [],
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -140,7 +141,8 @@ def verify_http(app):
         app.button("Pre-request")
         app.type('[aria-label="Pre-request JavaScript"]', (
             'mc.setvariable("route", "hello"); mc.setHeader("X-Demo", "loopback"); '
-            'mc.request.method = "POST"; mc.request.bodyMode = "text"; mc.request.body = "payload";'
+            'mc.request.method = "POST"; mc.request.bodyMode = "text"; mc.request.body = "payload"; '
+            'mc.request.headers.push({name: "X-Tag", value: "first"}, {name: "X-Tag", value: ""});'
         ))
         app.button("Post-response")
         app.type('[aria-label="Post-response JavaScript"]', (
@@ -163,10 +165,12 @@ def verify_http(app):
             "return document.querySelector('.http-editor [role=status]')?.textContent"
         ) == "Copied cURL command.", "copy confirmation")
         echoed = subprocess.check_output(["/bin/sh", "-c", command], timeout=5)
-        assert json.loads(echoed) == {
+        expected = {
             "method": "POST", "path": "/hello", "body": "payload", "marker": "loopback",
-        "hex": b"payload".hex(), "contentType": "text/plain; charset=utf-8",
+            "hex": b"payload".hex(), "contentType": "text/plain; charset=utf-8", "tags": ["first", ""],
         }
+        assert json.loads(echoed) == expected
+        verify_native_snippets(app, expected)
         app.button("Variables")
         assert "No session variables yet." in app.js("return document.querySelector('.http-editor').textContent")
         app.button("Send")
@@ -376,6 +380,27 @@ def verify_test_file(app, origin):
         replay = subprocess.run(["bash", "-c", command], check=True, capture_output=True,
                                 env={**os.environ, "MARDCHAPAR_TEST_FILE": str(fixture)})
         assert json.loads(replay.stdout) == observed
+        verify_native_snippets(app, observed, fixture)
+
+
+def verify_native_snippets(app, expected, fixture=None):
+    for language, option, command in [("Python", "python", [sys.executable, "-"]), ("Node.js", "node", ["node", "-"])]:
+        app.js(f"""
+            const select = document.querySelector('.http-editor select');
+            select.value = {json.dumps(option)};
+            select.dispatchEvent(new Event('change', {{ bubbles: true }}));
+        """)
+        assert not app.find(".http-editor textarea[readonly]"), "Previous snippet is still visible"
+        app.button(f"Generate {language}")
+        selector = f'[aria-label="{language} snippet"]'
+        wait_until(lambda: app.find(selector), f"generated {language} snippet")
+        snippet = app.js("return document.querySelector(" + json.dumps(selector) + ").value")
+        env = os.environ.copy()
+        if fixture is not None:
+            env["MARDCHAPAR_TEST_FILE"] = str(fixture)
+        replay = subprocess.run(command, input=snippet.encode(), capture_output=True, env=env, timeout=5)
+        assert replay.returncode == 0, replay.stderr.decode(errors="replace")
+        assert json.loads(replay.stdout) == expected, replay.stdout
 
 
 def verify_collection_management(app):

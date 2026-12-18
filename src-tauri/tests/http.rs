@@ -6,7 +6,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use mardchapar::http::{BodyMode, Field, HttpEngine, HttpInput, RequestHeader};
+use mardchapar::http::{BodyMode, Field, HttpEngine, HttpInput, RequestHeader, SnippetFormat};
 use serde_json::{Value, json};
 
 fn input(method: &str, address: &str) -> Result<HttpInput, serde_json::Error> {
@@ -175,6 +175,27 @@ async fn sends_test_files_as_raw_bytes_and_previews_curl_without_reading_them()
             content_type.unwrap_or("application/octet-stream")
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn snippet_reports_test_file_requirement_after_the_pre_request_script()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for format in [SnippetFormat::Python, SnippetFormat::Node] {
+        let mut draft = input("POST", "http://127.0.0.1:1")?;
+        draft.before = "mc.request.bodyMode = 'binary';".into();
+        let preview = engine.code_snippet(draft, format).await?;
+        assert!(preview.needs_test_file);
+        assert!(preview.text.contains("MARDCHAPAR_TEST_FILE"));
+    }
+    let mixed_case = input("Custom", "http://127.0.0.1:1")?;
+    assert!(
+        engine
+            .code_snippet(mixed_case, SnippetFormat::Node)
+            .await
+            .is_err_and(|error| error.contains("uppercases"))
+    );
     Ok(())
 }
 

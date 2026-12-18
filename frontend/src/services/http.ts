@@ -21,6 +21,8 @@ export type RequestDraft = {
 };
 
 export type HttpInput = { request: RequestDraft; before: string; after: string; variables: Variables };
+export type SnippetFormat = "curl" | "python" | "node";
+export type Snippet = { text: string; needsTestFile: boolean };
 
 export type ResponsePreview = {
   status: number;
@@ -72,4 +74,4 @@ export async function sendHttp(workspaceId: number, input: HttpInput, file?: Fil
   return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData } });
 }
 
-export const curlSnippet = (input: HttpInput) => invoke<string>("curl_snippet", { input });
+export const codeSnippet = (input: HttpInput, format: SnippetFormat) => invoke<Snippet>("code_snippet", { input, format });

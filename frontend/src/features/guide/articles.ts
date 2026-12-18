@@ -96,14 +96,14 @@ export const articles = [
     example: "To run a binary cURL preview, set MARDCHAPAR_TEST_FILE to the local file path in your shell before pasting the command.",
   },
   {
-    title: "Copy an HTTP request as cURL",
-    summary: "Generate a terminal command from the current request.",
+    title: "Generate code from an HTTP request",
+    summary: "Copy the current request as cURL, Python, or Node.js.",
     steps: [
       "Fill in the URL, method, headers, and body in HTTP client.",
-      "Open Code and click Generate cURL. The preview runs the pre-request script and resolves variables without sending anything.",
-      "Choose Copy cURL and run it in a POSIX shell such as Bash. Regenerate after editing the request.",
+      "Open Code, select a format, and click Generate. The preview runs the pre-request script and resolves variables without sending anything.",
+      "Copy the code and run it in your shell or language runtime. For a binary body, set MARDCHAPAR_TEST_FILE to the fixture path first.",
     ],
-    example: "Review the command for credentials before sharing. The command does not contain post-response scripts.",
+    example: "Save the Node.js snippet as request.cjs and run node request.cjs. Review resolved credentials before sharing.",
   },
   {
     title: "Send and test an HTTP request",

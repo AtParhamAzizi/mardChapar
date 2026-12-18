@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::sync::OnceCell;
 
-use crate::http::{HttpEngine, HttpInput, HttpOutput};
+use crate::http::{HttpEngine, HttpInput, HttpOutput, Snippet, SnippetFormat};
 use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
     AnalyticsDashboard, AnalyticsRange, Collection, CollectionChange, SaveRequest, SavedRequest,
@@ -136,6 +136,15 @@ pub async fn curl_snippet(
     input: HttpInput,
 ) -> Result<String, String> {
     desktop.http.curl_snippet(input).await
+}
+
+#[tauri::command]
+pub async fn code_snippet(
+    desktop: State<'_, DesktopState>,
+    input: HttpInput,
+    format: SnippetFormat,
+) -> Result<Snippet, String> {
+    desktop.http.code_snippet(input, format).await
 }
 
 #[derive(Deserialize)]

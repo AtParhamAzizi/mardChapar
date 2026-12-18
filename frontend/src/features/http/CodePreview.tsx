@@ -1,0 +1,81 @@
+import { useRef, useState } from "react";
+import { codeSnippet, type HttpInput, type Snippet, type SnippetFormat } from "../../services/http";
+import { errorMessage } from "../../services/workspaces";
+
+type Draft = Pick<HttpInput, "request" | "before" | "variables">;
+type Snapshot = Draft & { format: SnippetFormat };
+type Result = { source: Snapshot; snippet: Snippet } | { source: Snapshot; error: string };
+const formats = { curl: "cURL", python: "Python", node: "Node.js" } as const;
+
+export function CodePreview({ request, before, variables, disabled }: Draft & { disabled: boolean }) {
+  const [format, setFormat] = useState<SnippetFormat>("curl");
+  const [result, setResult] = useState<Result>();
+  const [working, setWorking] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const output = useRef<HTMLTextAreaElement>(null);
+  const source = result?.source;
+  const current = source?.request === request && source.before === before && source.variables === variables && source.format === format
+    ? result
+    : undefined;
+
+  async function generate() {
+    const snapshot = { request, before, variables, format };
+    setWorking(true);
+    setResult(undefined);
+    setCopyStatus("");
+    try {
+      const snippet = await codeSnippet({ request, before, variables, after: "" }, format);
+      setResult({ source: snapshot, snippet });
+    } catch (error) {
+      setResult({ source: snapshot, error: errorMessage(error) });
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function copy() {
+    const element = output.current;
+    if (!element) return;
+    const copiedMessage = format === "curl" ? "Copied cURL command." : `Copied ${formats[format]} snippet.`;
+    try {
+      await navigator.clipboard.writeText(element.value);
+      setCopyStatus(copiedMessage);
+      return;
+    } catch {
+      element.focus();
+      element.select();
+      let copied = false;
+      try { copied = document.execCommand("copy"); } catch { copied = false; }
+      setCopyStatus(copied ? copiedMessage : "Use your system shortcut to copy the selected code.");
+    }
+  }
+
+  return (
+    <div className="http-editor">
+      <p className="http-hint">Generate code from the prepared request. The preview runs your pre-request script with a copy of session variables. It does not send the request.</p>
+      <label className="http-label">Snippet format
+        <select className="http-input" value={format} disabled={working || disabled} onChange={(event) => {
+          setFormat(event.target.value as SnippetFormat);
+          setResult(undefined);
+          setCopyStatus("");
+        }}>
+          {Object.entries(formats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {format !== "curl" && <p className="http-hint">Uses HTTP/1.1 and the {formats[format]} standard library.</p>}
+      <button className="button self-start" type="button" onClick={() => void generate()}
+        disabled={working || disabled || !request.url.trim()}>
+        {working ? "Generating…" : `Generate ${formats[format]}`}
+      </button>
+      {current && "error" in current && <p role="alert" className="error">{current.error}</p>}
+      {current && "snippet" in current && <>
+        <p className="http-hint">The snippet includes resolved values. Review them for credentials before sharing.</p>
+        {current.snippet.needsTestFile && <p className="http-hint">Set <code>MARDCHAPAR_TEST_FILE</code> to the file path before running this snippet.</p>}
+        <textarea ref={output} className="http-input http-code" aria-label={format === "curl" ? "cURL command" : `${formats[format]} snippet`}
+          value={current.snippet.text} readOnly spellCheck={false} />
+        <button className="button self-start" type="button" onClick={() => void copy()}>Copy {formats[format]}</button>
+        <p role="status" className="http-hint">{copyStatus}</p>
+      </>}
+    </div>
+  );
+}

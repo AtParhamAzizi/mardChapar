@@ -1,9 +1,11 @@
 mod curl;
 mod scripts;
+mod snippets;
 mod templates;
 mod transport;
 mod urls;
 
+pub use snippets::{Snippet, SnippetFormat};
 pub(crate) use templates::validate_template;
 
 use std::{collections::BTreeMap, time::Duration};
@@ -227,6 +229,14 @@ impl HttpEngine {
     }
 
     pub async fn curl_snippet(&self, input: HttpInput) -> Result<String, String> {
+        Ok(self.code_snippet(input, SnippetFormat::Curl).await?.text)
+    }
+
+    pub async fn code_snippet(
+        &self,
+        input: HttpInput,
+        format: SnippetFormat,
+    ) -> Result<Snippet, String> {
         validate_variables(&input.variables)?;
         let _slot = self
             .slots
@@ -238,7 +248,7 @@ impl HttpEngine {
         };
         let request = run_before(input.request, input.before, &mut output).await?;
         let prepared = transport::prepare(&request, &output.variables)?;
-        curl::render(&prepared)
+        snippets::render(&prepared, format)
     }
 }
 

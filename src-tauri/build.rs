@@ -6,6 +6,7 @@ fn main() {
             "mutate_workspace",
             "send_http",
             "curl_snippet",
+            "code_snippet",
             "list_collections",
             "mutate_collection",
             "load_request",

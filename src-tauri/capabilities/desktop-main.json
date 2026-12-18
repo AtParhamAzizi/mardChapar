@@ -7,6 +7,7 @@
     "allow-mutate-workspace",
     "allow-send-http",
     "allow-curl-snippet",
+    "allow-code-snippet",
     "allow-list-collections",
     "allow-mutate-collection",
     "allow-load-request",
