@@ -45,11 +45,19 @@ Open **Path**, add a row named `id`, and enter a value such as `north/42`. mardC
 
 Put query parameters directly in the URL or add rows in **Query**. Table rows are appended to the URL's existing query parameters.
 
+### Headers and local test files
+
+In **Headers**, start typing a name to see suggestions, or enter a custom header. Clear a row’s checkbox to omit it from Send and generated cURL. Saved requests remember which rows are enabled. A body format sets the default `Content-Type`; an enabled `Content-Type` row overrides it. The transport handles request framing.
+
+To send a test fixture, select **Body → Binary file → Choose test file**. Files up to 1 MiB are sent as raw bytes to your request URL. The default `Content-Type` is `application/octet-stream`; set it to `text/csv` or `application/json` if your endpoint expects that format. Saved requests keep the body format, so choose the file again when you reopen one.
+
 ### Generate a cURL command
 
 In the HTTP client, choose **Code → Generate cURL**. The preview uses the method, URL, headers, and body that mardChapar prepares for Send. It runs the pre-request script with a copy of session variables. Generating the preview never contacts the server or changes the draft.
 
 Select **Copy cURL** to run the command in a POSIX shell such as Bash. The result can contain resolved credentials, so review it before sharing. Post-response scripts are not part of the command. The preview supports text bodies without NUL characters and HEAD requests without a body.
+
+For a binary body, set `MARDCHAPAR_TEST_FILE` to the fixture path in your shell before pasting the command, for example `MARDCHAPAR_TEST_FILE='./examples/quick-start.json'`.
 
 ## Local automation
 

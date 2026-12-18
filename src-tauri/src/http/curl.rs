@@ -2,14 +2,15 @@ use std::fmt::Write;
 
 use reqwest::Method;
 
-use super::transport::PreparedRequest;
+use super::transport::{PreparedBody, PreparedRequest};
 
 pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
     let mut command = String::new();
-    if let Some(body) = &request.body {
-        if request.method == Method::HEAD {
-            return Err("cURL preview does not support a HEAD request with a body.".into());
-        }
+    let has_body = !matches!(request.body, PreparedBody::None);
+    if has_body && request.method == Method::HEAD {
+        return Err("cURL preview does not support a HEAD request with a body.".into());
+    }
+    if let PreparedBody::Text(body) = &request.body {
         if body.contains('\0') {
             return Err("cURL preview does not support NUL characters in the request body.".into());
         }
@@ -36,10 +37,15 @@ pub(super) fn render(request: &PreparedRequest) -> Result<String, String> {
         };
         flag(&mut command, "--header", &header);
     }
-    if request.body.is_some() {
+    if has_body {
         flag(&mut command, "--data-binary", "@-");
     }
     flag(&mut command, "--url", request.url.as_str());
+    if matches!(request.body, PreparedBody::File) {
+        command.push_str(
+            " < \"${MARDCHAPAR_TEST_FILE:?Set MARDCHAPAR_TEST_FILE to your test file path}\"",
+        );
+    }
     Ok(command)
 }
 

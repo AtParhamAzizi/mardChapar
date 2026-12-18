@@ -1,5 +1,5 @@
 use mardchapar::{
-    http::{BodyMode, Field, RequestDraft},
+    http::{BodyMode, Field, RequestDraft, RequestHeader},
     storage::{CollectionTarget, RequestTemplate, SaveRequest, Store, StoreError, WorkspaceChange},
 };
 use tempfile::tempdir;
@@ -13,9 +13,10 @@ fn input(target: CollectionTarget) -> SaveRequest {
             request: RequestDraft {
                 url: "{{origin}}/greet".into(),
                 method: "GET".into(),
-                headers: vec![Field {
+                headers: vec![RequestHeader {
                     name: "Authorization".into(),
                     value: "Bearer {{token}}".into(),
+                    disabled: false,
                 }],
                 path: Vec::new(),
                 query: Vec::new(),
@@ -34,15 +35,17 @@ fn collection(name: &str) -> CollectionTarget {
 }
 
 #[test]
-fn reads_saved_request_templates_without_path_fields() -> Result<(), Box<dyn std::error::Error>> {
+fn reads_legacy_request_templates() -> Result<(), Box<dyn std::error::Error>> {
     let saved: RequestTemplate = serde_json::from_str(
         r#"{
-        "request": {"url":"http://localhost", "method":"GET", "query":[], "headers":[],
+        "request": {"url":"http://localhost", "method":"GET", "query":[],
+                    "headers":[{"name":"Accept","value":"application/json"}],
                     "bodyMode":"none", "body":"", "timeoutMs":2000},
         "before":"", "after":""
     }"#,
     )?;
     assert!(saved.request.path.is_empty());
+    assert!(!saved.request.headers[0].disabled);
     Ok(())
 }
 
@@ -68,6 +71,7 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     });
     change.content.request.body_mode = BodyMode::Json;
     change.content.request.body = r#"{"hello":"world"}"#.into();
+    change.content.request.headers[0].disabled = true;
     store.save_request(workspace, change).await?;
     drop(store);
 
@@ -84,6 +88,7 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     assert_eq!(loaded.content.request.path[0].value, "Ada & Bea");
     assert_eq!(loaded.content.request.body, r#"{"hello":"world"}"#);
     assert_eq!(loaded.content.request.headers[0].value, "Bearer {{token}}");
+    assert!(loaded.content.request.headers[0].disabled);
     assert_eq!(loaded.content.before, initial.content.before);
     assert_eq!(loaded.content.after, initial.content.after);
     Ok(())

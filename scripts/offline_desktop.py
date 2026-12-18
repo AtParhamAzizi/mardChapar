@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from http.client import RemoteDisconnected
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -107,9 +108,10 @@ class EchoHandler(BaseHTTPRequestHandler):
         self.echo()
 
     def echo(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         data = json.dumps({
-            "method": self.command, "path": self.path, "body": body,
+            "method": self.command, "path": self.path, "body": body.decode(errors="replace"),
+            "hex": body.hex(), "contentType": self.headers.get("Content-Type"),
             "marker": self.headers.get("X-Demo"),
         }).encode()
         self.send_response(200)
@@ -163,6 +165,7 @@ def verify_http(app):
         echoed = subprocess.check_output(["/bin/sh", "-c", command], timeout=5)
         assert json.loads(echoed) == {
             "method": "POST", "path": "/hello", "body": "payload", "marker": "loopback",
+        "hex": b"payload".hex(), "contentType": "text/plain; charset=utf-8",
         }
         app.button("Variables")
         assert "No session variables yet." in app.js("return document.querySelector('.http-editor').textContent")
@@ -319,6 +322,49 @@ def verify_analytics(app):
                "workspace analytics cleared")
 
 
+def verify_test_file(app, origin):
+    app.button("HTTP client")
+    app.heading("HTTP client")
+    app.button("New request")
+    app.type('[aria-label="Request URL"]', origin + "/fixture")
+    app.js("""
+        const method = document.querySelector('[aria-label="HTTP method"]');
+        method.value = 'POST';
+        method.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.button("Headers")
+    app.button("Add row")
+    app.type('[aria-label="Headers name 1"]', "X-Demo")
+    app.type('[aria-label="Headers value 1"]', "disabled")
+    app.click('[aria-label="Include header 1: X-Demo"]')
+    app.button("Body")
+    app.js("""
+        const format = document.querySelector('.http-editor select');
+        format.value = 'binary';
+        format.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    with TemporaryDirectory() as directory:
+        fixture = Path(directory) / "test data.bin"
+        payload = bytes([0, 255, 13, 10, 128])
+        fixture.write_bytes(payload)
+        app.type('input[type="file"]', str(fixture))
+        wait_until(lambda: fixture.name in (app.js("return document.querySelector('.http-file-name')?.textContent") or ""),
+                   "selected test file")
+        app.button("Send")
+        wait_until(lambda: app.find('[aria-label="Response body"]'), "test file response")
+        observed = json.loads(app.js("""return document.querySelector('[aria-label="Response body"]').textContent"""))
+        assert observed["method"] == "POST" and observed["hex"] == payload.hex(), observed
+        assert observed["marker"] is None and observed["contentType"] == "application/octet-stream", observed
+        app.button("Code")
+        app.button("Generate cURL")
+        selector = '[aria-label="cURL command"]'
+        wait_until(lambda: app.find(selector), "binary cURL command")
+        command = app.js("return document.querySelector(" + json.dumps(selector) + ").value")
+        replay = subprocess.run(["bash", "-c", command], check=True, capture_output=True,
+                                env={**os.environ, "MARDCHAPAR_TEST_FILE": str(fixture)})
+        assert json.loads(replay.stdout) == observed
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -407,13 +453,14 @@ def run():
                 app.heading("Personal")
                 reopen_quick_start(app, origin)
                 verify_analytics(app)
+                verify_test_file(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP and JavaScript over loopback; collection save, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP, JavaScript, header toggles and binary test files over loopback; collection save, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

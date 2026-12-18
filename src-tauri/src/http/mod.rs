@@ -23,6 +23,15 @@ pub struct Field {
     pub value: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestHeader {
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestDraft {
@@ -31,7 +40,7 @@ pub struct RequestDraft {
     #[serde(default)]
     pub path: Vec<Field>,
     pub query: Vec<Field>,
-    pub headers: Vec<Field>,
+    pub headers: Vec<RequestHeader>,
     pub body: String,
     pub body_mode: BodyMode,
     pub timeout_ms: u64,
@@ -47,6 +56,7 @@ pub enum BodyMode {
     Html,
     Javascript,
     Form,
+    Binary,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +66,7 @@ pub struct HttpInput {
     pub before: String,
     pub after: String,
     pub variables: Variables,
+    pub file_data: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,7 +147,13 @@ impl HttpEngine {
             return output;
         };
         if let Err(error) = self
-            .execute(input.request, input.before, input.after, &mut output)
+            .execute(
+                input.request,
+                input.before,
+                input.after,
+                input.file_data,
+                &mut output,
+            )
             .await
         {
             output.error = Some(error);
@@ -149,6 +166,7 @@ impl HttpEngine {
         request: RequestDraft,
         before: String,
         after: String,
+        file_data: Option<String>,
         output: &mut HttpOutput,
     ) -> Result<(), String> {
         if after.len() > scripts::MAX_SCRIPT {
@@ -168,7 +186,8 @@ impl HttpEngine {
             })
             .await
             .map_err(|_| "Could not initialize the HTTP transport.")?;
-        output.response = Some(transport::send(client, prepared, &mut output.attempt).await?);
+        output.response =
+            Some(transport::send(client, prepared, file_data, &mut output.attempt).await?);
         if !after.trim().is_empty() {
             let result = scripts::run(
                 Hook::After,

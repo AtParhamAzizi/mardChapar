@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type Field = { name: string; value: string };
-export type BodyMode = "none" | "text" | "json" | "xml" | "html" | "javascript" | "form";
+export type RequestHeader = Field & { disabled?: boolean };
+export type BodyMode = "none" | "text" | "json" | "xml" | "html" | "javascript" | "form" | "binary";
+export const MAX_TEST_FILE_BYTES = 1024 * 1024;
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json };
 export type Variables = Record<string, Json>;
 
@@ -10,7 +12,7 @@ export type RequestDraft = {
   url: string;
   path: Field[];
   query: Field[];
-  headers: Field[];
+  headers: RequestHeader[];
   body: string;
   bodyMode: BodyMode;
   timeoutMs: number;
@@ -43,5 +45,28 @@ export type HttpOutput = {
   analyticsWarning: string | null;
 };
 
-export const sendHttp = (workspaceId: number, input: HttpInput) => invoke<HttpOutput>("send_http", { workspaceId, input });
+function readTestFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    if (file.size > MAX_TEST_FILE_BYTES) {
+      reject(new Error("Test files must be 1 MiB or smaller."));
+      return;
+    }
+    const reader = new FileReader();
+    const fail = () => reject(new Error("Could not read the test file. Choose it again and retry."));
+    reader.onerror = reader.onabort = fail;
+    reader.onload = () => {
+      const result = reader.result;
+      const separator = typeof result === "string" ? result.indexOf(",") : -1;
+      if (typeof result === "string" && separator >= 0) resolve(result.slice(separator + 1));
+      else fail();
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function sendHttp(workspaceId: number, input: HttpInput, file?: File) {
+  const fileData = input.request.bodyMode === "binary" && file ? await readTestFile(file) : undefined;
+  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData } });
+}
+
 export const curlSnippet = (input: HttpInput) => invoke<string>("curl_snippet", { input });

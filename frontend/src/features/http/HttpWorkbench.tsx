@@ -1,6 +1,6 @@
 import { Plus, Save, Send, Terminal } from "lucide-react";
-import { useState } from "react";
-import type { BodyMode, RequestDraft } from "../../services/http";
+import { useRef, useState } from "react";
+import { MAX_TEST_FILE_BYTES, type BodyMode, type RequestDraft } from "../../services/http";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CurlPreview } from "./CurlPreview";
@@ -10,7 +10,7 @@ import "./http.css";
 const standardMethods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE"];
 const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
-  ["javascript", "JavaScript"], ["form", "URL-encoded"],
+  ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
 const sections = ["Query", "Path", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
@@ -25,7 +25,9 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
 }) {
   const [section, setSection] = useState<(typeof sections)[number]>("Query");
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
-  const { request, before, after, variables, sending } = session;
+  const [fileError, setFileError] = useState("");
+  const filePicker = useRef<HTMLInputElement>(null);
+  const { request, before, after, variables, sending, testFile } = session;
   const names = Object.keys(variables);
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = section === "Pre-request";
@@ -76,16 +78,40 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
           hint={<>Use <code>/customers/:id</code> in the URL, then add a row named <code>id</code>. Each value fills one path segment.</>}
           disabled={sending} onChange={(path) => patchRequest({ path })} />}
         {section === "Headers" && <RequestFields title="Headers" fields={request.headers}
+          headerControls hint={<>Clear a checkbox to omit a row. An enabled <code>Content-Type</code> overrides the body default.</>}
           disabled={sending} onChange={(headers) => patchRequest({ headers })} />}
         {section === "Body" && (
           <div className="http-editor">
             <label className="http-label">Body format
               <select className="http-input" value={request.bodyMode} disabled={sending}
-                onChange={(event) => patchRequest({ bodyMode: event.target.value as BodyMode })}>
+                onChange={(event) => {
+                  setFileError("");
+                  update({ request: { ...request, bodyMode: event.target.value as BodyMode }, testFile: undefined });
+                }}>
                 {bodyModes.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
               </select>
             </label>
-            {request.bodyMode !== "none" && <textarea className="http-input http-code" aria-label="Request body"
+            {request.bodyMode === "binary" ? <>
+              <input ref={filePicker} type="file" hidden disabled={sending} onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                event.target.value = "";
+                const tooLarge = file.size > MAX_TEST_FILE_BYTES;
+                setFileError(tooLarge ? "Test files must be 1 MiB or smaller." : "");
+                update({ testFile: tooLarge ? undefined : file });
+              }} />
+              <p className="http-hint">Send a local file as the raw request body (up to 1 MiB). Saved requests keep the format; select a file when you reopen them.</p>
+              <div className="http-workbench-actions">
+                <button className="button" type="button" disabled={sending} onClick={() => filePicker.current?.click()}>
+                  {testFile ? "Change test file" : "Choose test file"}
+                </button>
+                {testFile && <button className="button" type="button" disabled={sending} onClick={() => update({ testFile: undefined })}>
+                  Remove file
+                </button>}
+              </div>
+              {fileError && <p className="error" role="alert">{fileError}</p>}
+              <p className="http-file-name" role="status">{testFile ? <>{testFile.name} · {testFile.size.toLocaleString()} bytes</> : "No test file selected."}</p>
+            </> : request.bodyMode !== "none" && <textarea className="http-input http-code" aria-label="Request body"
               value={request.body} onChange={(event) => patchRequest({ body: event.target.value })}
               placeholder={request.bodyMode === "form" ? "name=value&enabled=true" : "Enter request body"}
               spellCheck={false} disabled={sending} />}

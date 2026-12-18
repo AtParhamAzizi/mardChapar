@@ -1,11 +1,14 @@
 use std::time::{Duration, Instant};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{
     Client, Method, Url,
     header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
 };
 
-use super::{AttemptMetrics, BodyMode, Field, RequestDraft, ResponsePreview, Variables, urls};
+use super::{
+    AttemptMetrics, BodyMode, Field, RequestDraft, RequestHeader, ResponsePreview, Variables, urls,
+};
 
 const MAX_FIELDS: usize = 32 * 1024;
 const MAX_BODY: usize = 1024 * 1024;
@@ -19,16 +22,24 @@ pub(super) fn check_draft_size(draft: &RequestDraft) -> Result<(), String> {
                 .into(),
         );
     }
-    for fields in [&draft.path, &draft.query, &draft.headers] {
-        if fields.len() > 128
-            || fields
+    for fields in [&draft.path, &draft.query] {
+        check_field_sizes(
+            fields
                 .iter()
-                .map(|field| field.name.len() + field.value.len())
-                .sum::<usize>()
-                > MAX_FIELDS
-        {
-            return Err("Each field table supports up to 128 entries and 32 KiB.".into());
-        }
+                .map(|field| field.name.len() + field.value.len()),
+        )?;
+    }
+    check_field_sizes(
+        draft
+            .headers
+            .iter()
+            .map(|header| header.name.len() + header.value.len()),
+    )
+}
+
+fn check_field_sizes(fields: impl ExactSizeIterator<Item = usize>) -> Result<(), String> {
+    if fields.len() > 128 || fields.sum::<usize>() > MAX_FIELDS {
+        return Err("Each field table supports up to 128 entries and 32 KiB.".into());
     }
     Ok(())
 }
@@ -71,11 +82,11 @@ pub(super) fn resolve(
     Ok(output)
 }
 
-fn build_headers(fields: &[Field], variables: &Variables) -> Result<HeaderMap, String> {
+fn build_headers(fields: &[RequestHeader], variables: &Variables) -> Result<HeaderMap, String> {
     let mut headers = HeaderMap::new();
     let mut field_bytes = 0;
     for (index, field) in fields.iter().enumerate() {
-        if field.name.trim().is_empty() && field.value.is_empty() {
+        if field.disabled || (field.name.trim().is_empty() && field.value.is_empty()) {
             continue;
         }
         let resolved_name = resolve(&field.name, variables, MAX_FIELDS)?;
@@ -100,8 +111,14 @@ pub(super) struct PreparedRequest {
     pub method: Method,
     pub url: Url,
     pub headers: HeaderMap,
-    pub body: Option<String>,
+    pub body: PreparedBody,
     pub timeout_ms: u64,
+}
+
+pub(super) enum PreparedBody {
+    None,
+    Text(String),
+    File,
 }
 
 pub(super) fn prepare(
@@ -117,18 +134,23 @@ pub(super) fn prepare(
     let url = urls::prepare(draft, variables)?;
 
     let mut headers = build_headers(&draft.headers, variables)?;
-    let mut body = None;
-    if let Some(content_type) = content_type(draft.body_mode) {
-        let text = resolve(&draft.body, variables, MAX_BODY)?;
-        if matches!(draft.body_mode, BodyMode::Json)
-            && serde_json::from_str::<serde_json::Value>(&text).is_err()
-        {
-            return Err("The JSON body is invalid after variable substitution.".into());
+    let body = match draft.body_mode {
+        BodyMode::None => PreparedBody::None,
+        BodyMode::Binary => PreparedBody::File,
+        mode => {
+            let text = resolve(&draft.body, variables, MAX_BODY)?;
+            if matches!(mode, BodyMode::Json)
+                && serde_json::from_str::<serde_json::Value>(&text).is_err()
+            {
+                return Err("The JSON body is invalid after variable substitution.".into());
+            }
+            PreparedBody::Text(text)
         }
+    };
+    if let Some(content_type) = content_type(draft.body_mode) {
         headers
             .entry(CONTENT_TYPE)
             .or_insert(HeaderValue::from_static(content_type));
-        body = Some(text);
     }
     Ok(PreparedRequest {
         method,
@@ -139,18 +161,35 @@ pub(super) fn prepare(
     })
 }
 
+fn decode_file(file_data: Option<String>) -> Result<Vec<u8>, String> {
+    let data = file_data.ok_or("Choose a test file in Body → Binary file before sending.")?;
+    if data.len() > MAX_BODY.div_ceil(3) * 4 {
+        return Err("Test files must be 1 MiB or smaller.".into());
+    }
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|_| "Could not decode the test file.")?;
+    if bytes.len() > MAX_BODY {
+        return Err("Test files must be 1 MiB or smaller.".into());
+    }
+    Ok(bytes)
+}
+
 pub(super) async fn send(
     client: &Client,
     prepared: PreparedRequest,
+    file_data: Option<String>,
     attempt: &mut Option<AttemptMetrics>,
 ) -> Result<ResponsePreview, String> {
-    let mut request = client
+    let request = client
         .request(prepared.method, prepared.url)
         .headers(prepared.headers)
         .timeout(Duration::from_millis(prepared.timeout_ms));
-    if let Some(text) = prepared.body {
-        request = request.body(text);
-    }
+    let request = match prepared.body {
+        PreparedBody::None => request,
+        PreparedBody::Text(text) => request.body(text),
+        PreparedBody::File => request.body(decode_file(file_data)?),
+    };
     let started = Instant::now();
     let result = match request.send().await {
         Ok(response) => read_preview(response, started).await,
@@ -178,6 +217,7 @@ fn content_type(mode: BodyMode) -> Option<&'static str> {
         BodyMode::Html => "text/html; charset=utf-8",
         BodyMode::Javascript => "text/javascript; charset=utf-8",
         BodyMode::Form => "application/x-www-form-urlencoded",
+        BodyMode::Binary => "application/octet-stream",
     })
 }
 

@@ -1,16 +1,22 @@
 import { Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
-import type { Field } from "../../services/http";
+import { useId, type ReactNode } from "react";
+import type { Field, RequestHeader } from "../../services/http";
+
+const headerNames = ["Accept", "Accept-Language", "Authorization", "Cache-Control", "Content-Type",
+  "Cookie", "If-Match", "If-None-Match", "Idempotency-Key", "User-Agent", "X-API-Key", "X-Request-ID"];
 
 type Props = {
   title: string;
-  fields: Field[];
-  onChange: (fields: Field[]) => void;
+  fields: RequestHeader[];
+  onChange: (fields: RequestHeader[]) => void;
   disabled: boolean;
   hint?: ReactNode;
+  headerControls?: boolean;
 };
 
-export function RequestFields({ title, fields, onChange, disabled, hint }: Props) {
+export function RequestFields({ title, fields, onChange, disabled, hint, headerControls }: Props) {
+  const suggestionsId = useId();
+
   function edit(index: number, key: keyof Field, value: string) {
     onChange(fields.map((field, position) => position === index ? { ...field, [key]: value } : field));
   }
@@ -18,9 +24,18 @@ export function RequestFields({ title, fields, onChange, disabled, hint }: Props
   return (
     <div className="http-fields">
       <p className="http-hint">{hint && <>{hint} </>}{title} accept <code>{"{{variable}}"}</code> templates.</p>
-      {fields.map(({ name, value }, index) => (
-        <div className="http-field-row" key={index}>
+      {headerControls && <datalist id={suggestionsId}>
+        {headerNames.map((name) => <option key={name} value={name} />)}
+      </datalist>}
+      {fields.map(({ name, value, disabled: omitted }, index) => (
+        <div className={headerControls ? "http-field-row http-header-row" : "http-field-row"} key={index}>
+          {headerControls && <input className="http-header-toggle" type="checkbox" checked={!omitted} disabled={disabled}
+            aria-label={`Include header ${index + 1}${name.trim() ? `: ${name.trim()}` : ""}`} onChange={(event) => {
+              const include = event.target.checked;
+              onChange(fields.map((field, position) => position === index ? { ...field, disabled: !include } : field));
+            }} />}
           <input className="http-input" aria-label={`${title} name ${index + 1}`} placeholder="Name" value={name}
+            list={headerControls ? suggestionsId : undefined}
             onChange={(event) => edit(index, "name", event.target.value)} disabled={disabled} />
           <input className="http-input" aria-label={`${title} value ${index + 1}`} placeholder="Value" value={value}
             onChange={(event) => edit(index, "value", event.target.value)} disabled={disabled} />

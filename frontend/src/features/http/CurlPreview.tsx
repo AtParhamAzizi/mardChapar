@@ -56,6 +56,7 @@ export function CurlPreview({ request, before, variables, disabled }: Snapshot &
       {current && "error" in current && <p role="alert" className="error">{current.error}</p>}
       {current && "text" in current && <>
         <p className="http-hint">The command includes resolved values. Review them for credentials before sharing.</p>
+        {request.bodyMode === "binary" && <p className="http-hint">Set <code>MARDCHAPAR_TEST_FILE</code> to the file path in your shell before running this command.</p>}
         <textarea ref={output} className="http-input http-code" aria-label="cURL command"
           value={current.text} readOnly spellCheck={false} />
         <button className="button self-start" type="button" onClick={() => void copy()}>Copy cURL</button>

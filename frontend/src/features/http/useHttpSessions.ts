@@ -7,6 +7,7 @@ export type HttpSession = HttpInput & {
   sending: boolean;
   output: HttpOutput | null;
   error: string;
+  testFile?: File;
   saved?: SavedRequest;
 };
 
@@ -45,16 +46,16 @@ export function useHttpSessions() {
   const setDraft = (id: number, saved?: SavedRequest) => {
     if (running.current.has(id)) return;
     const { request, before, after } = saved?.content ?? empty;
-    update(id, { request, before, after, saved, output: null, error: "" });
+    update(id, { request, before, after, saved, testFile: undefined, output: null, error: "" });
   };
 
   const send = async (id: number) => {
     if (running.current.has(id)) return;
-    const { request, before, after, variables } = sessions[id] ?? empty;
+    const { request, before, after, variables, testFile } = sessions[id] ?? empty;
     running.current.add(id);
     update(id, { sending: true, error: "", output: null });
     try {
-      const output = await sendHttp(id, { request, before, after, variables });
+      const output = await sendHttp(id, { request, before, after, variables }, testFile);
       if (running.current.has(id)) {
         update(id, { output, variables: output.variables, error: output.error ?? "" });
       }

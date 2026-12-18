@@ -56,6 +56,26 @@ export const articles = [
     example: "The path value north/42 is sent as north%2F42. Saved requests keep the placeholder and its value.",
   },
   {
+    title: "Configure request headers",
+    summary: "Choose common header names and turn individual rows on or off.",
+    steps: [
+      "Open Headers and choose Add row. Start typing a name to see suggestions, or enter your own header.",
+      "Clear a row’s checkbox to keep the value for later without sending it. The checkbox state is saved with the request.",
+      "Add an enabled Content-Type row if your API expects a different media type from the default for your body format.",
+    ],
+    example: "Add Accept: application/json to ask the API to return JSON.",
+  },
+  {
+    title: "Send a local test data file",
+    summary: "Attach a local fixture as raw binary request data.",
+    steps: [
+      "Under Body, choose Binary file and select Choose test file. Pick a file up to 1 MiB.",
+      "If the API requires a specific media type, set Content-Type in Headers. The default is application/octet-stream.",
+      "Click Send to submit the file to your request URL. Choose the file again when you reopen a saved request.",
+    ],
+    example: "To run a binary cURL preview, set MARDCHAPAR_TEST_FILE to the local file path in your shell before pasting the command.",
+  },
+  {
     title: "Copy an HTTP request as cURL",
     summary: "Generate a terminal command from the current request.",
     steps: [

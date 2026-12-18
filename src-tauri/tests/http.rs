@@ -5,7 +5,8 @@ use std::{
     time::Duration,
 };
 
-use mardchapar::http::{Field, HttpEngine, HttpInput};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use mardchapar::http::{BodyMode, Field, HttpEngine, HttpInput, RequestHeader};
 use serde_json::{Value, json};
 
 fn input(method: &str, address: &str) -> Result<HttpInput, serde_json::Error> {
@@ -21,6 +22,15 @@ fn input(method: &str, address: &str) -> Result<HttpInput, serde_json::Error> {
 fn serve(
     requests: usize,
     respond: impl Fn(&str, &[String], &str) -> (u16, Vec<u8>) + Send + 'static,
+) -> std::io::Result<String> {
+    serve_bytes(requests, move |line, headers, body| {
+        respond(line, headers, &String::from_utf8_lossy(body))
+    })
+}
+
+fn serve_bytes(
+    requests: usize,
+    respond: impl Fn(&str, &[String], &[u8]) -> (u16, Vec<u8>) + Send + 'static,
 ) -> std::io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = format!("http://{}", listener.local_addr()?);
@@ -62,8 +72,7 @@ fn serve(
                 .unwrap_or(0);
             let mut body = vec![0; length];
             reader.read_exact(&mut body)?;
-            let (status, response) =
-                respond(line.trim_end(), &headers, &String::from_utf8_lossy(&body));
+            let (status, response) = respond(line.trim_end(), &headers, &body);
             write!(
                 socket,
                 "HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Fixture: loopback\r\n\r\n",
@@ -76,6 +85,119 @@ fn serve(
         Ok(())
     });
     Ok(address)
+}
+
+#[tokio::test]
+async fn disabled_headers_are_omitted_from_send_and_curl() -> Result<(), Box<dyn std::error::Error>>
+{
+    let address = serve(1, |_, headers, _| {
+        (200, serde_json::to_vec(headers).expect("fixture JSON"))
+    })?;
+    let draft = || -> Result<HttpInput, serde_json::Error> {
+        let mut request = input("POST", &address)?;
+        request.request.body_mode = BodyMode::Json;
+        request.request.body = "{}".into();
+        request.request.headers = serde_json::from_value(json!([
+            { "name": "CONTENT-TYPE", "value": "{{missing}}", "disabled": true },
+            { "name": "Content-Length", "value": "999", "disabled": true },
+            { "name": "X-Staged", "value": "disabled", "disabled": true },
+            { "name": "X-Staged", "value": "enabled" },
+        ]))?;
+        request.before = "mc.assert(mc.request.headers[0].disabled === true);".into();
+        Ok(request)
+    };
+    let engine = HttpEngine::default();
+    let preview = engine.curl_snippet(draft()?).await?;
+    assert!(preview.contains("--header 'x-staged: enabled'"));
+    assert!(preview.contains("--header 'content-type: application/json'"));
+    assert!(!preview.contains("x-staged: disabled"));
+    assert!(!preview.contains("content-length"));
+    let result = engine.run(draft()?).await;
+    assert_eq!(result.error, None);
+    let observed: Vec<String> =
+        serde_json::from_str(&result.response.expect("HTTP response").body)?;
+    assert!(
+        observed
+            .iter()
+            .any(|row| row == "content-type: application/json")
+    );
+    assert!(observed.iter().any(|row| row == "content-length: 2"));
+    assert_eq!(
+        observed
+            .iter()
+            .filter(|row| row.starts_with("x-staged:"))
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["x-staged: enabled"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn sends_test_files_as_raw_bytes_and_previews_curl_without_reading_them()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve_bytes(2, |_, headers, body| {
+        let content_type = headers
+            .iter()
+            .find_map(|row| row.strip_prefix("content-type: "));
+        (
+            200,
+            serde_json::to_vec(&json!({ "bytes": body, "contentType": content_type }))
+                .expect("fixture JSON"),
+        )
+    })?;
+    let bytes = [0, 255, b'\r', b'\n', 128];
+    let mut draft = input("POST", &address)?;
+    draft.request.body_mode = BodyMode::Binary;
+    draft.request.body = "{{unused}}".into();
+    let engine = HttpEngine::default();
+    let preview = engine.curl_snippet(draft).await?;
+    assert!(preview.contains("--header 'content-type: application/octet-stream'"));
+    assert!(preview.contains("--data-binary '@-'"));
+    assert!(preview.contains(" < \"${MARDCHAPAR_TEST_FILE:?"));
+    for content_type in [None, Some("application/x-fixture")] {
+        let mut draft = input("POST", &address)?;
+        draft.request.body_mode = BodyMode::Binary;
+        draft.file_data = Some(STANDARD.encode(bytes));
+        if let Some(content_type) = content_type {
+            draft.request.headers.push(RequestHeader {
+                name: "Content-Type".into(),
+                value: content_type.into(),
+                disabled: false,
+            });
+        }
+        let result = engine.run(draft).await;
+        assert_eq!(result.error, None);
+        let observed: Value = serde_json::from_str(&result.response.expect("HTTP response").body)?;
+        assert_eq!(observed["bytes"], json!(bytes));
+        assert_eq!(
+            observed["contentType"],
+            content_type.unwrap_or("application/octet-stream")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_missing_invalid_and_large_test_files_before_sending()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for (file, expected) in [
+        (None, "Choose a test file"),
+        (Some("not base64".into()), "Could not decode"),
+        (
+            Some(STANDARD.encode(vec![0; 1024 * 1024 + 1])),
+            "1 MiB or smaller",
+        ),
+    ] {
+        let mut draft = input("POST", "http://127.0.0.1:1")?;
+        draft.request.body_mode = BodyMode::Binary;
+        draft.file_data = file;
+        let result = engine.run(draft).await;
+        assert!(result.attempt.is_none());
+        assert!(result.error.is_some_and(|error| error.contains(expected)));
+    }
+    Ok(())
 }
 
 #[tokio::test]
