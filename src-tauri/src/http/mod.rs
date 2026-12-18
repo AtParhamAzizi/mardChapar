@@ -1,3 +1,5 @@
+mod authorization;
+mod certificates;
 mod curl;
 mod scripts;
 mod snippets;
@@ -5,6 +7,7 @@ mod templates;
 mod transport;
 mod urls;
 
+pub use authorization::Authorization;
 pub use snippets::{Snippet, SnippetFormat};
 pub(crate) use templates::validate_template;
 
@@ -48,6 +51,8 @@ pub struct RequestDraft {
     pub timeout_ms: u64,
     #[serde(default)]
     pub http_version: HttpVersion,
+    #[serde(default)]
+    pub authorization: Authorization,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -79,6 +84,7 @@ pub struct HttpInput {
     pub after: String,
     pub variables: Variables,
     pub file_data: Option<String>,
+    pub ca_pem: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,6 +173,7 @@ impl HttpEngine {
                 input.before,
                 input.after,
                 input.file_data,
+                input.ca_pem,
                 &mut output,
             )
             .await
@@ -182,6 +189,7 @@ impl HttpEngine {
         before: String,
         after: String,
         file_data: Option<String>,
+        ca_pem: Option<String>,
         output: &mut HttpOutput,
     ) -> Result<(), String> {
         if after.len() > scripts::MAX_SCRIPT {
@@ -189,9 +197,19 @@ impl HttpEngine {
         }
         let request = run_before(request, before, output).await?;
         let prepared = transport::prepare(&request, &output.variables)?;
-        let client = self.client_for(prepared.http_version).await?;
+        let client = if let Some(pem) = ca_pem {
+            if prepared.url.scheme() != "https" {
+                return Err("A custom CA certificate requires an HTTPS request.".into());
+            }
+            client_builder(prepared.http_version)
+                .tls_certs_merge(certificates::parse_bundle(&pem)?)
+                .build()
+                .map_err(|_| "Could not load the CA certificates. Choose a valid PEM bundle.")?
+        } else {
+            self.client_for(prepared.http_version).await?.clone()
+        };
         output.response =
-            Some(transport::send(client, prepared, file_data, &mut output.attempt).await?);
+            Some(transport::send(&client, prepared, file_data, &mut output.attempt).await?);
         if !after.trim().is_empty() {
             let result = scripts::run(
                 Hook::After,
@@ -212,18 +230,7 @@ impl HttpEngine {
             HttpVersion::Http1 => &self.http1_client,
         };
         client
-            .get_or_try_init(|| async {
-                let builder = reqwest::Client::builder()
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .retry(reqwest::retry::never())
-                    .connect_timeout(Duration::from_secs(10));
-                match version {
-                    HttpVersion::Auto => builder,
-                    HttpVersion::Http1 => builder.http1_only(),
-                }
-                .build()
-            })
+            .get_or_try_init(|| async { client_builder(version).build() })
             .await
             .map_err(|_| "Could not initialize the HTTP transport.".into())
     }
@@ -249,6 +256,18 @@ impl HttpEngine {
         let request = run_before(input.request, input.before, &mut output).await?;
         let prepared = transport::prepare(&request, &output.variables)?;
         snippets::render(&prepared, format)
+    }
+}
+
+fn client_builder(version: HttpVersion) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(10));
+    match version {
+        HttpVersion::Auto => builder,
+        HttpVersion::Http1 => builder.http1_only(),
     }
 }
 
@@ -292,12 +311,14 @@ impl HttpOutput {
 
 fn validate_variables(variables: &Variables) -> Result<(), String> {
     if variables.len() > 128
-        || variables
-            .keys()
-            .any(|name| name.is_empty() || name.len() > 128 || name.chars().any(char::is_control))
+        || variables.keys().any(|name| !valid_variable_name(name))
         || serde_json::to_vec(variables).map_or(true, |data| data.len() > 64 * 1024)
     {
         return Err("Keep session variables below 128 entries and 64 KiB total.".into());
     }
     Ok(())
+}
+
+fn valid_variable_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
 }

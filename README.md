@@ -57,6 +57,12 @@ To send a test fixture, select **Body → Binary file → Choose test file**. Fi
 
 Open **Settings** inside the request editor to set its timeout or choose an HTTP version. **Auto** negotiates the protocol with the server. Choose **HTTP/1.1** if an endpoint or intermediary has trouble with HTTP/2. The response shows the version it used, and generated cURL includes `--http1.1` when selected. Saved requests keep both settings.
 
+For an HTTPS service signed by a private CA, use **Settings → Choose CA file**. Choose a PEM file containing up to 16 certificates and no private keys (256 KiB maximum). mardChapar adds those certificates to its trust for this request and still verifies the server hostname. Choose the file again after reopening the request. Configure trust separately when running exported code.
+
+### Request authorization
+
+Under **Variables**, set a name and value for each credential. In **Authorization**, select **Basic Auth** or **Bearer Token** and enter the variable names without `{{ }}`. Saved requests keep the names; the values clear when the app closes. If you already have an `Authorization` header, disable that row or choose **No Auth** to keep using it. Generated code can include resolved credentials.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.
@@ -105,6 +111,6 @@ npm run desktop -- build --no-bundle --debug
 bash scripts/offline-linux.sh
 ```
 
-The Linux smoke test needs a built standalone binary, Bubblewrap with user namespaces enabled, Xvfb, xauth, D-Bus, `tauri-driver`, `WebKitWebDriver` compatible with the local WebKitGTK, cURL, Node.js, and Python 3 with its SQLite module. It starts with fresh application data and a network namespace containing only loopback. Pass a binary path to test a different build, or set `MARDCHAPAR_TEST_PYTHON` to select a Python installation.
+The Linux smoke test needs a built standalone binary, Bubblewrap with user namespaces enabled, Xvfb, xauth, D-Bus, `tauri-driver`, `WebKitWebDriver` compatible with the local WebKitGTK, cURL, Node.js, OpenSSL, and Python 3 with its SQLite module. It starts with fresh application data and a network namespace containing only loopback. Pass a binary path to test a different build, or set `MARDCHAPAR_TEST_PYTHON` to select a Python installation.
 
 See [architecture and risks](ARCHITECTURE.md), [planned capability and verification status](FEATURE_MATRIX.md), [roadmap](ROADMAP.md), [security](SECURITY.md), and [contributing](CONTRIBUTING.md).

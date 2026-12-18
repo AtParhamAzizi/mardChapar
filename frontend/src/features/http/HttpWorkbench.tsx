@@ -1,6 +1,8 @@
 import { Plus, Save, Send, Terminal } from "lucide-react";
 import { useRef, useState } from "react";
-import { MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
+import { MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
+import { AuthorizationEditor } from "./AuthorizationEditor";
+import { SessionVariables } from "./SessionVariables";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
@@ -12,7 +14,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
-const sections = ["Query", "Path", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Settings", "Code"] as const;
+const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
@@ -26,9 +28,10 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
   const [section, setSection] = useState<(typeof sections)[number]>("Query");
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
   const [fileError, setFileError] = useState("");
+  const [caError, setCaError] = useState("");
   const filePicker = useRef<HTMLInputElement>(null);
-  const { request, before, after, variables, sending, testFile } = session;
-  const names = Object.keys(variables);
+  const caPicker = useRef<HTMLInputElement>(null);
+  const { request, before, after, variables, sending, testFile, caFile } = session;
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = section === "Pre-request";
 
@@ -80,6 +83,8 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
         {section === "Headers" && <RequestFields title="Headers" fields={request.headers}
           headerControls hint={<>Clear a checkbox to omit a row. An enabled <code>Content-Type</code> overrides the body default.</>}
           disabled={sending} onChange={(headers) => patchRequest({ headers })} />}
+        {section === "Authorization" && <AuthorizationEditor authorization={request.authorization} disabled={sending}
+          onChange={(authorization) => patchRequest({ authorization })} />}
         {section === "Body" && (
           <div className="http-editor">
             <label className="http-label">Body format
@@ -133,17 +138,12 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
             </button>}
           </div>
         )}
-        {section === "Variables" && (
-          <div className="http-editor">
-            <p className="http-hint">Session variables are specific to this workspace and cleared when the app closes.
-              Set them with <code>mc.setvariable("name", value)</code>.</p>
-            {names.length ? <>
-              <ul className="http-variables">{names.map((name) => <li key={name}><code>{`{{${name}}}`}</code></li>)}</ul>
-              <button className="button self-start" type="button" disabled={sending} onClick={() => update({ variables: {} })}>Clear variables</button>
-            </> : <p className="http-hint">No session variables yet.</p>}
-          </div>
-        )}
-        {section === "Code" && <CodePreview request={request} before={before} variables={variables} disabled={sending} />}
+        {section === "Variables" && <SessionVariables variables={variables} disabled={sending}
+          onChange={(next) => update({ variables: next })} />}
+        {section === "Code" && <>
+          <CodePreview request={request} before={before} variables={variables} disabled={sending} />
+          {caFile && <p className="http-hint">Configure CA trust in the tool that runs the snippet. The selected CA file applies to Send.</p>}
+        </>}
         {section === "Settings" && <div className="http-editor">
           <label className="http-label">HTTP version
             <select className="http-input" value={request.httpVersion} disabled={sending}
@@ -157,6 +157,26 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
             <input className="http-input" type="number" min={100} max={120000} step={1} value={request.timeoutMs}
               onChange={(event) => patchRequest({ timeoutMs: Number(event.target.value) })} disabled={sending} />
           </label>
+          <div className="http-editor">
+            <p className="http-hint">For a private HTTPS server, add a PEM CA file (up to 256 KiB). The app still verifies the hostname. Choose the file again when reopening the request.</p>
+            <input ref={caPicker} type="file" accept=".pem,.crt,.cer" aria-label="CA certificate file" hidden disabled={sending}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                event.target.value = "";
+                const tooLarge = file.size > MAX_CA_FILE_BYTES;
+                setCaError(tooLarge ? "CA files must be 256 KiB or smaller." : "");
+                update({ caFile: tooLarge ? undefined : file });
+              }} />
+            <div className="http-workbench-actions">
+              <button className="button" type="button" disabled={sending} onClick={() => caPicker.current?.click()}>
+                {caFile ? "Change CA file" : "Choose CA file"}
+              </button>
+              {caFile && <button className="button" type="button" disabled={sending} onClick={() => update({ caFile: undefined })}>Remove CA file</button>}
+            </div>
+            {caError && <p className="error" role="alert">{caError}</p>}
+            {caFile && <p className="http-file-name" role="status">Trusted for this request: {caFile.name}</p>}
+          </div>
         </div>}
       </section>
       {session.error && <p role="alert" className="error">{session.error}</p>}

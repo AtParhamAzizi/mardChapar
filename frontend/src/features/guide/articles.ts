@@ -56,6 +56,26 @@ export const articles = [
     example: "The path value north/42 is sent as north%2F42. Saved requests keep the placeholder and its value.",
   },
   {
+    title: "Authorize a request",
+    summary: "Send a Basic or Bearer authorization header using session variables.",
+    steps: [
+      "Open Variables and set the name and value of each credential.",
+      "In Authorization, select Basic Auth or Bearer Token and enter the variable names without braces.",
+      "Disable any manually added Authorization header row, then send. Saved requests keep the variable names; set the values again after relaunch.",
+    ],
+    example: "Set a variable named dev-token, choose Bearer Token, and enter dev-token as the token variable.",
+  },
+  {
+    title: "Trust a private CA for an HTTPS request",
+    summary: "Verify an HTTPS server using a PEM CA file.",
+    steps: [
+      "Enter the HTTPS URL and open Settings inside the request editor.",
+      "Click Choose CA file and select a PEM file containing CA certificates.",
+      "Send the request. The server still has to present a certificate for the URL’s hostname. Select the CA file again after reopening the request.",
+    ],
+    example: "For generated code, configure CA trust in the runtime where you run the snippet.",
+  },
+  {
     title: "Configure request settings",
     summary: "Set a request timeout and choose whether to use HTTP/1.1.",
     steps: [

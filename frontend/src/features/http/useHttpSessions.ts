@@ -8,11 +8,12 @@ export type HttpSession = HttpInput & {
   output: HttpOutput | null;
   error: string;
   testFile?: File;
+  caFile?: File;
   saved?: SavedRequest;
 };
 
 const empty: HttpSession = {
-  request: { method: "GET", url: "", path: [], query: [], headers: [], body: "", bodyMode: "none", timeoutMs: 30_000, httpVersion: "auto" },
+  request: { method: "GET", url: "", path: [], query: [], headers: [], body: "", bodyMode: "none", timeoutMs: 30_000, httpVersion: "auto", authorization: { kind: "none" } },
   before: "",
   after: "",
   variables: {},
@@ -46,16 +47,16 @@ export function useHttpSessions() {
   const setDraft = (id: number, saved?: SavedRequest) => {
     if (running.current.has(id)) return;
     const { request, before, after } = saved?.content ?? empty;
-    update(id, { request, before, after, saved, testFile: undefined, output: null, error: "" });
+    update(id, { request, before, after, saved, testFile: undefined, caFile: undefined, output: null, error: "" });
   };
 
   const send = async (id: number) => {
     if (running.current.has(id)) return;
-    const { request, before, after, variables, testFile } = sessions[id] ?? empty;
+    const { request, before, after, variables, testFile, caFile } = sessions[id] ?? empty;
     running.current.add(id);
     update(id, { sending: true, error: "", output: null });
     try {
-      const output = await sendHttp(id, { request, before, after, variables }, testFile);
+      const output = await sendHttp(id, { request, before, after, variables }, { testFile, caFile });
       if (running.current.has(id)) {
         update(id, { output, variables: output.variables, error: output.error ?? "" });
       }

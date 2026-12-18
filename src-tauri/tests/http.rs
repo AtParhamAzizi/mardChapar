@@ -88,6 +88,81 @@ fn serve_bytes(
 }
 
 #[tokio::test]
+async fn authorization_resolves_session_values() -> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(2, |_, headers, _| {
+        let authorization = headers
+            .iter()
+            .filter_map(|row| row.strip_prefix("authorization: "))
+            .collect::<Vec<_>>();
+        (
+            200,
+            serde_json::to_vec(&authorization).expect("fixture JSON"),
+        )
+    })?;
+    let engine = HttpEngine::default();
+    for (authorization, expected) in [
+        (
+            json!({"kind": "basic", "usernameVariable": "user", "passwordVariable": "password"}),
+            "Basic YWRhOnBhc3M6d29yZA==",
+        ),
+        (
+            json!({"kind": "bearer", "tokenVariable": "token"}),
+            "Bearer sample-token",
+        ),
+    ] {
+        let mut draft = input("GET", &address)?;
+        draft.request.authorization = serde_json::from_value(authorization)?;
+        draft.request.headers.push(RequestHeader {
+            name: "Authorization".into(),
+            value: "Manual sample".into(),
+            disabled: true,
+        });
+        draft.before = r#"mc.setvariable('user', 'ada'); mc.setvariable('password', 'pass:word'); mc.setvariable('token', 'sample-token');"#.into();
+        let result = engine.run(draft).await;
+        assert_eq!(result.error, None);
+        let observed: Value = serde_json::from_str(&result.response.expect("HTTP response").body)?;
+        assert_eq!(observed, json!([expected]));
+    }
+    let mut conflict = input("GET", &address)?;
+    conflict.request.authorization =
+        serde_json::from_value(json!({"kind": "bearer", "tokenVariable": "token"}))?;
+    conflict.request.headers.push(RequestHeader {
+        name: "AUTHORIZATION".into(),
+        value: "Manual sample".into(),
+        disabled: false,
+    });
+    let result = engine.run(conflict).await;
+    assert!(result.attempt.is_none());
+    assert!(
+        result
+            .error
+            .is_some_and(|error| error.contains("Disable the Authorization"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_private_keys_and_ca_for_plain_http_before_sending()
+-> Result<(), Box<dyn std::error::Error>> {
+    let engine = HttpEngine::default();
+    for (address, pem, expected) in [
+        ("http://localhost", "", "requires an HTTPS"),
+        (
+            "https://localhost",
+            "-----BEGIN PRIVATE KEY-----\nYWJj\n-----END PRIVATE KEY-----",
+            "only CA certificates",
+        ),
+    ] {
+        let mut draft = input("GET", address)?;
+        draft.ca_pem = Some(pem.into());
+        let result = engine.run(draft).await;
+        assert!(result.attempt.is_none());
+        assert!(result.error.is_some_and(|error| error.contains(expected)));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn disabled_headers_are_omitted_from_send_and_curl() -> Result<(), Box<dyn std::error::Error>>
 {
     let address = serve(1, |_, headers, _| {

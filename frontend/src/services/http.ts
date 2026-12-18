@@ -4,7 +4,10 @@ export type Field = { name: string; value: string };
 export type RequestHeader = Field & { disabled?: boolean };
 export type BodyMode = "none" | "text" | "json" | "xml" | "html" | "javascript" | "form" | "binary";
 export type HttpVersion = "auto" | "http1";
+export type Authorization = { kind: "none" } | { kind: "basic"; usernameVariable: string; passwordVariable: string }
+  | { kind: "bearer"; tokenVariable: string };
 export const MAX_TEST_FILE_BYTES = 1024 * 1024;
+export const MAX_CA_FILE_BYTES = 256 * 1024;
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json };
 export type Variables = Record<string, Json>;
 
@@ -18,6 +21,7 @@ export type RequestDraft = {
   bodyMode: BodyMode;
   timeoutMs: number;
   httpVersion: HttpVersion;
+  authorization: Authorization;
 };
 
 export type HttpInput = { request: RequestDraft; before: string; after: string; variables: Variables };
@@ -69,9 +73,13 @@ function readTestFile(file: File) {
   });
 }
 
-export async function sendHttp(workspaceId: number, input: HttpInput, file?: File) {
-  const fileData = input.request.bodyMode === "binary" && file ? await readTestFile(file) : undefined;
-  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData } });
+export async function sendHttp(workspaceId: number, input: HttpInput, { testFile, caFile }: { testFile?: File; caFile?: File }) {
+  if (caFile && caFile.size > MAX_CA_FILE_BYTES) throw new Error("CA files must be 256 KiB or smaller.");
+  const [fileData, caPem] = await Promise.all([
+    input.request.bodyMode === "binary" && testFile ? readTestFile(testFile) : undefined,
+    caFile?.text().catch(() => { throw new Error("Could not read the CA file. Choose it again and retry."); }),
+  ]);
+  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData, caPem } });
 }
 
 export const codeSnippet = (input: HttpInput, format: SnippetFormat) => invoke<Snippet>("code_snippet", { input, format });

@@ -8,6 +8,7 @@ pub(crate) fn validate_template(
     after: &str,
 ) -> Result<(), String> {
     transport::check_draft_size(draft)?;
+    draft.authorization.validate()?;
     if before.len() > scripts::MAX_SCRIPT || after.len() > scripts::MAX_SCRIPT {
         return Err("Each script supports up to 64 KiB.".into());
     }

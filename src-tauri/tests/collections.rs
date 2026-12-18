@@ -27,6 +27,7 @@ fn input(target: CollectionTarget) -> SaveRequest {
                 body: String::new(),
                 timeout_ms: 2000,
                 http_version: Default::default(),
+                authorization: Default::default(),
             },
             before: "mc.setHeader('Accept', 'application/json');".into(),
             after: "mc.test('Status is 200', () => mc.response.status === 200);".into(),
@@ -51,6 +52,10 @@ fn reads_legacy_request_templates() -> Result<(), Box<dyn std::error::Error>> {
     assert!(saved.request.path.is_empty());
     assert!(!saved.request.headers[0].disabled);
     assert!(matches!(saved.request.http_version, HttpVersion::Auto));
+    assert!(matches!(
+        saved.request.authorization,
+        mardchapar::http::Authorization::None
+    ));
     Ok(())
 }
 
@@ -78,6 +83,9 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
     change.content.request.body = r#"{"hello":"world"}"#.into();
     change.content.request.headers[0].disabled = true;
     change.content.request.http_version = HttpVersion::Http1;
+    change.content.request.authorization = mardchapar::http::Authorization::Bearer {
+        token_variable: "test-token".into(),
+    };
     store.save_request(workspace, change).await?;
     drop(store);
 
@@ -99,6 +107,9 @@ async fn saves_and_reopens_request_templates() -> Result<(), Box<dyn std::error:
         loaded.content.request.http_version,
         HttpVersion::Http1
     ));
+    assert!(
+        matches!(loaded.content.request.authorization, mardchapar::http::Authorization::Bearer { token_variable } if token_variable == "test-token")
+    );
     assert_eq!(loaded.content.before, initial.content.before);
     assert_eq!(loaded.content.after, initial.content.after);
     Ok(())

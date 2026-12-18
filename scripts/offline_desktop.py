@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import threading
@@ -115,6 +116,8 @@ class EchoHandler(BaseHTTPRequestHandler):
             "marker": self.headers.get("X-Demo"),
             "tags": self.headers.get_all("X-Tag") or [],
         }).encode()
+        if self.path == "/auth":
+            data = json.dumps({"authorization": self.headers.get("Authorization")}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -123,12 +126,14 @@ class EchoHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def echo_server():
+def echo_server(tls=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), EchoHandler) as server:
+        if tls is not None:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}"
+            yield f"https://localhost:{server.server_port}" if tls else f"http://127.0.0.1:{server.server_port}"
         finally:
             server.shutdown()
             worker.join(timeout=3)
@@ -403,6 +408,56 @@ def verify_native_snippets(app, expected, fixture=None):
         assert json.loads(replay.stdout) == expected, replay.stdout
 
 
+def verify_tls_authorization(app):
+    with TemporaryDirectory() as directory:
+        def openssl(*args):
+            subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=True)
+
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=mardChapar Test CA",
+                "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", "ca.key", "-out", "ca.pem")
+        openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", "server.key", "-out", "server.csr")
+        (Path(directory) / "server.ext").write_text("subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n")
+        openssl("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+                "-days", "1", "-extfile", "server.ext", "-out", "server.pem")
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(Path(directory) / "server.pem", Path(directory) / "server.key")
+        with echo_server(tls) as origin:
+            app.button("New request")
+            app.button("Discard edits", "//dialog")
+            url = '[aria-label="Request URL"]'
+            app.type(url, origin + "/auth")
+            app.button("Variables")
+            app.type('.http-editor input:not([type="password"])', "smoke-token")
+            app.type('.http-editor input[type="password"]', "local-fixture-token")
+            app.button("Set variable")
+            app.button("Authorization")
+            app.js("""
+                const auth = document.querySelector('.http-editor select');
+                auth.value = 'bearer';
+                auth.dispatchEvent(new Event('change', { bubbles: true }));
+            """)
+            app.type(".http-editor input", "smoke-token")
+
+            def verify_rejected(description):
+                app.button("Send")
+                wait_until(lambda: "TLS certificate" in (app.js("return document.querySelector('.http-workbench > [role=alert]')?.textContent") or ""), description)
+                assert not app.find('[aria-label="Response body"]')
+
+            verify_rejected("private CA rejected before selection")
+            app.button("Settings", "//div[@aria-label='Request sections']")
+            app.type('[aria-label="CA certificate file"]', str(Path(directory) / "ca.pem"))
+            wait_until(lambda: app.find(".http-file-name"), "selected CA certificate")
+            app.button("Send")
+            wait_until(lambda: app.find('[aria-label="Response body"]'), "HTTPS with custom CA")
+            observed = json.loads(app.js("""return document.querySelector('[aria-label="Response body"]').textContent"""))
+            assert observed == {"authorization": "Bearer local-fixture-token"}
+            app.type(url, origin.replace("localhost", "127.0.0.1") + "/auth", clear=True)
+            verify_rejected("mismatched HTTPS hostname rejected")
+            app.button("Remove CA file")
+            app.type(url, origin + "/auth", clear=True)
+            verify_rejected("private CA rejected after removal")
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -504,6 +559,7 @@ def run():
                 reopen_quick_start(app, origin)
                 verify_analytics(app)
                 verify_test_file(app, origin)
+                verify_tls_authorization(app)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
