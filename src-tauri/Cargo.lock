@@ -2252,7 +2252,7 @@ dependencies = [
  "getrandom 0.3.4",
  "gtk",
  "hawk",
- "hmac 0.12.1",
+ "hmac 0.13.0",
  "http-auth",
  "http-body-util",
  "hyper",
