@@ -42,6 +42,114 @@ fn collection(name: &str) -> CollectionTarget {
 }
 
 #[tokio::test]
+async fn collection_json_round_trips_templates_and_keeps_workspace_boundaries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let path = directory.path().join("workspace.sqlite3");
+    let store = Store::open(&path).await?;
+    let source = store.snapshot().await?.active_workspace_id;
+    let target = store
+        .mutate(WorkspaceChange::Create {
+            name: "Recipient".into(),
+        })
+        .await?
+        .active_workspace_id;
+    let first = store
+        .save_request(source, input(collection("Greetings")))
+        .await?;
+    let mut next = input(CollectionTarget::Existing {
+        id: first.collection_id,
+    });
+    next.name = "Second request".into();
+    next.content.before = "throw new Error('Only run on Send');".into();
+    store.save_request(source, next).await?;
+    let description = "Try the greeting first.\nThen run the follow-up.";
+    let describe = || CollectionChange::Describe {
+        id: first.collection_id,
+        description: description.into(),
+    };
+    assert!(matches!(
+        store.mutate_collection(target, describe()).await,
+        Err(StoreError::MissingCollection)
+    ));
+    store.mutate_collection(source, describe()).await?;
+    store
+        .mutate_example(
+            source,
+            first.id,
+            ExampleChange::Save {
+                name: "Private response".into(),
+                status: 200,
+                body: "fixture example to omit".into(),
+            },
+        )
+        .await?;
+    assert!(matches!(
+        store.export_collection(target, first.collection_id).await,
+        Err(StoreError::MissingCollection)
+    ));
+    let document = store.export_collection(source, first.collection_id).await?;
+    assert!(!document.contains("fixture example to omit"));
+    let import = |document: String| CollectionChange::Import {
+        name: "Local copy".into(),
+        document,
+    };
+    let mut invalid: serde_json::Value = serde_json::from_str(&document)?;
+    invalid["requests"][1]["content"]["request"]["url"] = "http://user:password@localhost/".into();
+    assert!(matches!(
+        store
+            .mutate_collection(target, import(invalid.to_string()))
+            .await,
+        Err(StoreError::InvalidRequest(_))
+    ));
+    assert!(store.list_collections(target).await?.is_empty());
+    assert!(matches!(
+        store
+            .mutate_collection(
+                target,
+                import(document.replace("mardchapar-collection-v1", "mardchapar-collection-v2"))
+            )
+            .await,
+        Err(StoreError::InvalidRequest(_))
+    ));
+    store
+        .mutate_collection(target, import(document.clone()))
+        .await?;
+    assert!(matches!(
+        store.mutate_collection(target, import(document)).await,
+        Err(StoreError::DuplicateCollection)
+    ));
+    drop(store);
+
+    let store = Store::open(&path).await?;
+    let collections = store.list_collections(target).await?;
+    assert_eq!(collections.len(), 1);
+    let copied = &collections[0];
+    assert_eq!(copied.name, "Local copy");
+    assert_eq!(
+        store.collection_description(target, copied.id).await?,
+        description
+    );
+    assert_eq!(
+        copied
+            .requests
+            .iter()
+            .map(|request| request.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Local greeting", "Second request"]
+    );
+    assert_ne!(copied.requests[0].id, first.id);
+    let reloaded = store.load_request(target, copied.requests[0].id).await?;
+    assert_eq!(
+        reloaded.content.request.headers[0].value,
+        "Bearer {{token}}"
+    );
+    assert_eq!(reloaded.content.after, first.content.after);
+    assert!(store.list_examples(target, reloaded.id).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn response_examples_persist_and_stay_scoped() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;
     let path = directory.path().join("workspace.sqlite3");

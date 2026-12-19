@@ -11,6 +11,8 @@
     "allow-code-snippet",
     "allow-list-collections",
     "allow-mutate-collection",
+    "allow-collection-description",
+    "allow-export-collection",
     "allow-load-request",
     "allow-save-request",
     "allow-list-examples",

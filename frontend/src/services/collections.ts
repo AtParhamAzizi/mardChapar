@@ -6,7 +6,8 @@ export type Collection = { id: number; name: string; requests: { id: number; nam
 export type SavedRequest = { id: number; collectionId: number; name: string; content: RequestTemplate };
 export type ResponseExample = { id: number; name: string; status: number; body: string };
 export type ExampleChange = ({ kind: "save" } & Omit<ResponseExample, "id">) | { kind: "delete"; id: number };
-export type CollectionChange = { kind: "create"; name: string } | { kind: "rename"; id: number; name: string };
+export type CollectionChange = { kind: "create"; name: string } | { kind: "rename"; id: number; name: string }
+  | { kind: "describe"; id: number; description: string } | { kind: "import"; name: string; document: string };
 export type SaveRequest = {
   id: number | null;
   name: string;
@@ -17,6 +18,10 @@ export type SaveRequest = {
 export const listCollections = (workspaceId: number) => invoke<Collection[]>("list_collections", { workspaceId });
 export const mutateCollection = (workspaceId: number, change: CollectionChange) =>
   invoke<void>("mutate_collection", { workspaceId, change });
+export const collectionDescription = (workspaceId: number, id: number) =>
+  invoke<string>("collection_description", { workspaceId, id });
+export const exportCollection = (workspaceId: number, id: number) =>
+  invoke<string>("export_collection", { workspaceId, id });
 export const loadRequest = (workspaceId: number, id: number) => invoke<SavedRequest>("load_request", { workspaceId, id });
 export const saveRequest = (workspaceId: number, input: SaveRequest) =>
   invoke<SavedRequest>("save_request", { workspaceId, input });

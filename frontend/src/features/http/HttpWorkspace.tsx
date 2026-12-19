@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { listCollections, loadRequest, mutateCollection, saveRequest, type Collection, type CollectionChange, type SavedRequest, type SaveRequest } from "../../services/collections";
 import { errorMessage } from "../../services/workspaces";
 import { CollectionDialog, CollectionNameDialog, SaveRequestDialog } from "./CollectionDialogs";
+import { CollectionOverview, ImportCollectionDialog } from "./CollectionOverview";
 import { HttpWorkbench } from "./HttpWorkbench";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 
@@ -20,6 +21,8 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [editingCollection, setEditingCollection] = useState<CollectionEditor>();
+  const [overview, setOverview] = useState<Collection>();
+  const [importing, setImporting] = useState(false);
   const [discard, setDiscard] = useState<Action>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -110,13 +113,16 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
 
   return (
     <>
-      {!discard && !saving && !editingCollection && actionError && <p role="alert" className="error">{actionError}</p>}
+      {!discard && !saving && !editingCollection && !importing && actionError && <p role="alert" className="error">{actionError}</p>}
       {showLibrary
         ? <section className="section">
           <div className="section-heading"><div><h1>Collections</h1><p>Organize and open saved requests in this workspace.</p></div>
             <div className="http-workbench-actions">
               <button className="button" type="button" disabled={session.sending || busy} onClick={() => editCollection("new")}>
                 <Folder size={16} aria-hidden="true" /> New collection
+              </button>
+              <button className="button" type="button" disabled={session.sending || busy} onClick={() => { setActionError(""); setImporting(true); }}>
+                Import collection
               </button>
               <button className="button" type="button" disabled={session.sending || busy} onClick={() => choose({ kind: "new" })}>
                 <Plus size={16} aria-hidden="true" /> New request
@@ -129,13 +135,19 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
             : !collections ? <p role="status">Loading collections…</p>
               : !collections.length ? <p className="http-card">No collections yet. Create a collection or save a request to get started.</p>
                 : <div className="collection-list">
-                  {collections.map(({ id, name, requests }) => <section className="http-card" key={id}>
+                  {collections.map((collection) => {
+                    const { id, name, requests } = collection;
+                    return <section className="http-card" key={id}>
                     <div className="http-card-heading">
                       <h2 className="collection-name"><Folder size={17} aria-hidden="true" /><span>{name}</span></h2>
+                      <div className="http-workbench-actions">
+                      <button className="button" type="button" aria-label={`Overview for ${name}`}
+                        disabled={session.sending || busy} onClick={() => setOverview(collection)}>Overview</button>
                       <button className="icon-button" type="button" aria-label={`Rename collection ${name}`}
                         title="Rename collection" disabled={session.sending || busy} onClick={() => editCollection({ id, name })}>
                         <Pencil size={16} aria-hidden="true" />
                       </button>
+                      </div>
                     </div>
                     {requests.length === 0 ? <p className="http-hint">No saved requests yet.</p> : <ul>{requests.map((request) => <li key={request.id}>
                       <button className="collection-request" type="button" aria-label={`Open ${request.name}`}
@@ -143,7 +155,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
                         <code>{request.method}</code><span>{request.name}</span>
                       </button>
                     </li>)}</ul>}
-                  </section>)}
+                  </section>; })}
                 </div>}
         </section>
         : <HttpWorkbench key={editorVersion} workspaceId={workspaceId} session={session} update={update} send={send}
@@ -152,6 +164,15 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
         error={actionError || libraryError} onClose={() => setSaving(false)} onSubmit={save} />}
       {editingCollection && <CollectionNameDialog initialName={editingCollection === "new" ? undefined : editingCollection.name}
         busy={busy} error={actionError} onClose={() => { setEditingCollection(undefined); setActionError(""); }} onSubmit={saveCollection} />}
+      {overview && <CollectionOverview workspaceId={workspaceId} collection={overview} onClose={() => setOverview(undefined)} />}
+      {importing && <ImportCollectionDialog busy={busy} error={actionError}
+        onClose={() => { setImporting(false); setActionError(""); }}
+        onImport={(name, document) => void lock(async () => {
+          await mutateCollection(workspaceId, { kind: "import", name, document });
+          if (!active.current) return;
+          setImporting(false);
+          setRevision((value) => value + 1);
+        })} />}
       {discard && <CollectionDialog title="Discard unsaved edits?" busy={busy} onClose={() => setDiscard(undefined)}>
         <p className="dialog-copy">The current request has edits that haven’t been saved.</p>
         {actionError && <p className="error" role="alert">{actionError}</p>}

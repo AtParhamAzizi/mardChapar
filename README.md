@@ -21,6 +21,8 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 
 Use **Collections → New collection** to create a group before adding requests. Use the pencil next to a collection name to rename it; its saved requests stay in the same group.
 
+Open a collection’s **Overview** to see its request count and save a description. Use **Prepare collection JSON** to copy a snapshot of the description, request templates, and their scripts. Paste it into **Collections → Import collection** to review the request names and create a separate local copy. Review saved content before sharing and imported scripts before sending. The snapshot uses mardChapar’s own versioned format (see [collection JSON schema](docs/collection-v1.schema.json)) and excludes session values, files, cookies, and response examples.
+
 ## HTTP and JavaScript
 
 Set the method and URL, configure the request, then click **Send**. For example, use `http://localhost:8080/{{route}}` with this **Pre-request** script:

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mardChapar collection, version 1",
+  "description": "A local snapshot of saved HTTP requests. The app also enforces byte limits and validates request settings at import.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "name", "description", "requests"],
+  "properties": {
+    "format": { "const": "mardchapar-collection-v1" },
+    "name": { "$ref": "#/$defs/name" },
+    "description": { "type": "string", "maxLength": 4096 },
+    "requests": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "content"],
+        "properties": {
+          "name": { "$ref": "#/$defs/name" },
+          "content": {
+            "type": "object",
+            "required": ["request", "before", "after"],
+            "properties": {
+              "request": { "$ref": "#/$defs/request" },
+              "before": { "type": "string", "maxLength": 65536 },
+              "after": { "type": "string", "maxLength": 65536 }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "field": {
+      "type": "object",
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string" },
+        "value": { "type": "string" }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["method", "url", "query", "headers", "body", "bodyMode", "timeoutMs"],
+      "properties": {
+        "method": { "type": "string" },
+        "url": { "type": "string" },
+        "path": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "query": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field",
+            "properties": { "disabled": { "type": "boolean" } }
+          }
+        },
+        "body": { "type": "string" },
+        "bodyMode": { "enum": ["none", "text", "json", "xml", "html", "javascript", "form", "binary"] },
+        "timeoutMs": { "type": "integer", "minimum": 0 },
+        "httpVersion": { "enum": ["auto", "http1"] },
+        "authorization": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "enum": ["none", "basic", "digest", "bearer", "apiKey", "hawk", "awsSigV4", "edgeGrid", "atlassianAsap", "oauth1", "oauth2"]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1092,6 +1092,26 @@ def verify_collection_management(app):
     app.button("Save name", "//dialog")
     wait_until(lambda: app.find('[aria-label="Rename collection Examples"]'), "renamed collection")
     assert "No saved requests yet." in app.js("return document.querySelector('.http-card').textContent")
+    app.click('[aria-label="Overview for Examples"]')
+    app.type("dialog textarea", "Example endpoints for onboarding")
+    app.button("Save description", "//dialog")
+    wait_until(lambda: app.js("return document.querySelector('dialog [role=status]')?.textContent") == "Description saved.",
+               "stored collection description")
+    app.button("Prepare collection JSON", "//dialog")
+    output = "dialog textarea[readonly]"
+    wait_until(lambda: app.find(output), "collection JSON preview")
+    document = app.js(f"return document.querySelector({json.dumps(output)}).value")
+    assert json.loads(document)["description"] == "Example endpoints for onboarding"
+    app.button("Close", "//dialog")
+    app.button("Import collection")
+    app.type("dialog textarea", document)
+    app.button("Review JSON", "//dialog")
+    app.type("dialog input", "Imported examples", clear=True)
+    app.button("Import collection", "//dialog")
+    app.click('[aria-label="Overview for Imported examples"]')
+    wait_until(lambda: app.js("return document.querySelector('dialog textarea')?.value") == "Example endpoints for onboarding",
+               "copied description on the imported collection")
+    app.button("Close", "//dialog")
 
 
 def run():

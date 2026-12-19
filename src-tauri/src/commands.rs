@@ -211,6 +211,32 @@ pub async fn mutate_collection(
 }
 
 #[tauri::command]
+pub async fn collection_description(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    id: i64,
+) -> Result<String, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .collection_description(workspace_id, id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn export_collection(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    id: i64,
+) -> Result<String, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .export_collection(workspace_id, id)
+        .await?)
+}
+
+#[tauri::command]
 pub async fn load_request(
     desktop: State<'_, DesktopState>,
     workspace_id: i64,

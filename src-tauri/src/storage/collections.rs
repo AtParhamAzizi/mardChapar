@@ -49,6 +49,8 @@ pub enum CollectionTarget {
 pub enum CollectionChange {
     Create { name: String },
     Rename { id: i64, name: String },
+    Describe { id: i64, description: String },
+    Import { name: String, document: String },
 }
 
 #[derive(Deserialize)]
@@ -66,6 +68,26 @@ struct LibraryRow {
     request_id: Option<i64>,
     request_name: Option<String>,
     method: Option<String>,
+}
+
+const COLLECTION_FORMAT: &str = "mardchapar-collection-v1";
+const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
+const MAX_DOCUMENT_REQUESTS: usize = 100;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CollectionDocument {
+    format: String,
+    name: String,
+    description: String,
+    requests: Vec<DocumentRequest>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentRequest {
+    name: String,
+    content: RequestTemplate,
 }
 
 impl Store {
@@ -99,6 +121,24 @@ impl Store {
                 if result.rows_affected() == 0 {
                     return Err(StoreError::MissingCollection);
                 }
+            }
+            CollectionChange::Describe { id, description } => {
+                let description = checked_description(&description)?;
+                let result = sqlx::query(
+                    "UPDATE collections SET description = ? WHERE workspace_id = ? AND id = ?",
+                )
+                .bind(description)
+                .bind(workspace_id)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+                if result.rows_affected() == 0 {
+                    return Err(StoreError::MissingCollection);
+                }
+            }
+            CollectionChange::Import { name, document } => {
+                self.import_collection(workspace_id, &name, &document)
+                    .await?
             }
         }
         Ok(())
@@ -136,6 +176,129 @@ impl Store {
             }
         }
         Ok(collections)
+    }
+
+    pub async fn collection_description(
+        &self,
+        workspace_id: i64,
+        id: i64,
+    ) -> Result<String, StoreError> {
+        sqlx::query_scalar("SELECT description FROM collections WHERE workspace_id = ? AND id = ?")
+            .bind(workspace_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(StoreError::MissingCollection)
+    }
+
+    pub async fn export_collection(
+        &self,
+        workspace_id: i64,
+        id: i64,
+    ) -> Result<String, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let (name, description): (String, String) = sqlx::query_as(
+            "SELECT name, description FROM collections WHERE workspace_id = ? AND id = ?",
+        )
+        .bind(workspace_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::MissingCollection)?;
+        let (count, content_bytes): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), coalesce(sum(length(CAST(content AS BLOB))), 0)
+             FROM saved_requests WHERE workspace_id = ? AND collection_id = ?",
+        )
+        .bind(workspace_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        check_document_size(count as usize, content_bytes as usize)?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT name, content FROM saved_requests WHERE workspace_id = ? AND collection_id = ? ORDER BY id",
+        )
+        .bind(workspace_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let requests: Vec<DocumentRequest> = rows
+            .into_iter()
+            .map(|(name, content)| {
+                Ok(DocumentRequest {
+                    name,
+                    content: serde_json::from_str(&content).map_err(StoreError::RequestData)?,
+                })
+            })
+            .collect::<Result<_, StoreError>>()?;
+        let count = requests.len();
+        let document = serde_json::to_string(&CollectionDocument {
+            format: COLLECTION_FORMAT.into(),
+            name,
+            description,
+            requests,
+        })
+        .map_err(StoreError::RequestData)?;
+        check_document_size(count, document.len())?;
+        Ok(document)
+    }
+
+    async fn import_collection(
+        &self,
+        workspace_id: i64,
+        name: &str,
+        document: &str,
+    ) -> Result<(), StoreError> {
+        let name = checked_name(name)?;
+        check_document_size(0, document.len())?;
+        let document: CollectionDocument = serde_json::from_str(document).map_err(|_| {
+            StoreError::InvalidRequest("Enter valid mardChapar collection JSON.".into())
+        })?;
+        if document.format != COLLECTION_FORMAT {
+            return Err(StoreError::InvalidRequest(
+                "Unsupported collection format version.".into(),
+            ));
+        }
+        checked_name(&document.name)?;
+        let description = checked_description(&document.description)?;
+        check_document_size(document.requests.len(), 0)?;
+        let mut requests = Vec::with_capacity(document.requests.len());
+        for item in document.requests {
+            crate::http::validate_template(
+                &item.content.request,
+                &item.content.before,
+                &item.content.after,
+            )
+            .map_err(StoreError::InvalidRequest)?;
+            requests.push((
+                checked_name(&item.name)?.to_owned(),
+                item.content.request.method.clone(),
+                serde_json::to_string(&item.content).map_err(StoreError::RequestData)?,
+            ));
+        }
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let id = insert_collection(&mut *tx, workspace_id, name).await?;
+        sqlx::query("UPDATE collections SET description = ? WHERE workspace_id = ? AND id = ?")
+            .bind(description)
+            .bind(workspace_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for (name, method, content) in requests {
+            sqlx::query(
+                "INSERT INTO saved_requests (workspace_id, collection_id, name, method, content)
+                         VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(workspace_id)
+            .bind(id)
+            .bind(name)
+            .bind(method)
+            .bind(content)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn save_request(
@@ -258,4 +421,26 @@ fn checked_name(name: &str) -> Result<&str, StoreError> {
         return Err(StoreError::InvalidLibraryName);
     }
     Ok(name)
+}
+
+fn checked_description(description: &str) -> Result<&str, StoreError> {
+    if description.len() > 4096
+        || description
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        return Err(StoreError::InvalidRequest(
+            "Use a collection description of up to 4 KiB of text.".into(),
+        ));
+    }
+    Ok(description)
+}
+
+fn check_document_size(requests: usize, bytes: usize) -> Result<(), StoreError> {
+    if requests > MAX_DOCUMENT_REQUESTS || bytes > MAX_DOCUMENT_BYTES {
+        return Err(StoreError::InvalidRequest(
+            "Collection JSON supports up to 100 requests and 1 MiB.".into(),
+        ));
+    }
+    Ok(())
 }

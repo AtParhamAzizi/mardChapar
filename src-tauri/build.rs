@@ -10,6 +10,8 @@ fn main() {
             "code_snippet",
             "list_collections",
             "mutate_collection",
+            "collection_description",
+            "export_collection",
             "load_request",
             "save_request",
             "list_examples",

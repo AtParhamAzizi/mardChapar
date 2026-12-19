@@ -1,5 +1,15 @@
 export const articles = [
   {
+    title: "Document and share a collection",
+    summary: "Add collection notes and exchange a snapshot offline.",
+    steps: [
+      "Open Collections and select Overview on a collection. Check its request count and save a description for the next person.",
+      "Choose Prepare collection JSON to review and copy the snapshot. It includes the saved request templates and their scripts.",
+      "Paste the snapshot into Import collection, review the request names, and save it under an unused collection name. Review imported scripts before sending.",
+    ],
+    example: "Describe how to use your team's example endpoints, then give a teammate a copy of the collection.",
+  },
+  {
     title: "Inspect request variables and share an environment",
     summary: "Find missing variables and exchange selected environment values offline.",
     steps: [
