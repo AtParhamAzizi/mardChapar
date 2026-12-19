@@ -6,6 +6,7 @@ import { errorMessage } from "../../services/workspaces";
 export type HttpSession = HttpInput & {
   sending: boolean;
   output: HttpOutput | null;
+  responseRequestId?: number;
   error: string;
   testFile?: File;
   caFile?: File;
@@ -47,18 +48,20 @@ export function useHttpSessions() {
   const setDraft = (id: number, saved?: SavedRequest) => {
     if (running.current.has(id)) return;
     const { request, before, after } = saved?.content ?? empty;
-    update(id, { request, before, after, saved, testFile: undefined, caFile: undefined, output: null, error: "" });
+    update(id, { request, before, after, saved, testFile: undefined, caFile: undefined, output: null, responseRequestId: undefined, error: "" });
   };
 
   const send = async (id: number) => {
     if (running.current.has(id)) return;
-    const { request, before, after, variables, testFile, caFile } = sessions[id] ?? empty;
+    const session = sessions[id] ?? empty;
+    const { request, before, after, variables, testFile, caFile } = session;
     running.current.add(id);
-    update(id, { sending: true, error: "", output: null });
+    update(id, { sending: true, error: "", output: null, responseRequestId: undefined });
     try {
       const output = await sendHttp(id, { request, before, after, variables }, { testFile, caFile });
       if (running.current.has(id)) {
-        update(id, { output, variables: output.variables, error: output.error ?? "" });
+        update(id, { output, variables: output.variables, error: output.error ?? "",
+          responseRequestId: output.response && !hasDraftEdits(session) ? session.saved?.id : undefined });
       }
     } catch (cause) {
       if (running.current.has(id)) update(id, { error: errorMessage(cause) });

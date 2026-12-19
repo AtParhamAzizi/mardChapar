@@ -121,7 +121,8 @@ class EchoHandler(BaseHTTPRequestHandler):
             self.oauth(body)
             return
         if self.path == "/response-tools":
-            data = json.dumps({"message": "a+b A+B axb", "sentCookie": self.headers.get("Cookie")}).encode()
+            data = json.dumps({"message": "a+b A+B axb", "sentCookie": self.headers.get("Cookie"),
+                               "items": [{"name": "<b>plain text</b>", "count": 2}, {"name": "Second"}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Set-Cookie", "demo=one==; Path=/; HttpOnly")
@@ -885,6 +886,29 @@ def verify_response_tools(app, origin):
     wait_until(lambda: app.find('[aria-label="Response cookies"]'), "cookies in second response")
     app.button("Body", "//div[@aria-label='Response sections']")
     assert json.loads(app.js("""return document.querySelector('[aria-label="Response body"]').textContent"""))["sentCookie"] is None
+    app.button("Visualize")
+    table = '[aria-label="Response data table"]'
+    wait_until(lambda: app.find(table), "response JSON table")
+    assert app.js('return document.querySelector(".http-table td").textContent') == "<b>plain text</b>"
+    assert not app.find(".http-table b")
+    assert app.js('return [...document.querySelectorAll(".http-table th")].map(el => el.textContent)') == ["name", "count"]
+
+
+def verify_saved_example(app):
+    app.button("Examples")
+    app.button("Save response as example")
+    app.type('dialog input[name="example-name"]', "Sample greeting")
+    app.type('dialog textarea[name="example-body"]', '{"greeting":"reviewed"}', clear=True)
+    app.button("Save example", "//dialog")
+    wait_until(lambda: app.find(".http-example summary"), "saved example")
+    app.button("Body", "//div[@aria-label='Response sections']")
+    app.button("Examples")
+    app.click(".http-example summary")
+    assert app.js('return document.querySelector(".http-example pre").textContent') == '{"greeting":"reviewed"}'
+    assert "HTTP 200" in app.js('return document.querySelector(".http-example summary").textContent')
+    app.click('[aria-label="Delete example Sample greeting"]')
+    app.button("Delete example", "//dialog")
+    wait_until(lambda: not app.find(".http-example"), "deleted example")
 
 
 def verify_collection_management(app):
@@ -986,6 +1010,7 @@ def run():
                 app.click("//li/button[.//strong[text()='Personal']]", "xpath")
                 app.heading("Personal")
                 reopen_quick_start(app, origin)
+                verify_saved_example(app)
                 verify_analytics(app)
                 verify_test_file(app, origin)
                 verify_tls_authorization(app)

@@ -1,5 +1,15 @@
 export const articles = [
   {
+    title: "Visualize a JSON response and save an example",
+    summary: "Read JSON as a table and keep a reviewed response with a saved request.",
+    steps: [
+      "Open Visualize after sending a request that returns complete JSON. If it contains multiple top-level arrays, select which one to display.",
+      "To capture an example, save the request to a collection and send it without draft edits.",
+      "Open Examples and choose Save response as example. Name it and review the body for sensitive data. Reopen the saved request to inspect its examples without sending it again.",
+    ],
+    example: "An items array of records becomes one row per item, with the record keys as columns.",
+  },
+  {
     title: "Search a response and inspect its cookies",
     summary: "Find text in the response preview and see what cookies the server sent.",
     steps: [

@@ -11,6 +11,8 @@ fn main() {
             "mutate_collection",
             "load_request",
             "save_request",
+            "list_examples",
+            "mutate_example",
             "local_api",
             "workspace_analytics",
         ]),

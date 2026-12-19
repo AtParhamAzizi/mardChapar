@@ -1,6 +1,7 @@
 mod analytics;
 mod catalog;
 mod collections;
+mod examples;
 mod inventory;
 mod workspaces;
 
@@ -15,6 +16,7 @@ pub use analytics::{AnalyticsDashboard, AnalyticsRange, CallTotals};
 pub use collections::{
     Collection, CollectionChange, CollectionTarget, RequestTemplate, SaveRequest, SavedRequest,
 };
+pub use examples::{ExampleChange, ResponseExample};
 pub use workspaces::{Theme, Workspace, WorkspaceChange, WorkspaceState};
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();

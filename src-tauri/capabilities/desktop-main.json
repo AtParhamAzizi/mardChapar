@@ -12,6 +12,8 @@
     "allow-mutate-collection",
     "allow-load-request",
     "allow-save-request",
+    "allow-list-examples",
+    "allow-mutate-example",
     "allow-local-api",
     "allow-workspace-analytics"
   ]

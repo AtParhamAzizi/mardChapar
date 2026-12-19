@@ -7,8 +7,8 @@ use tokio::sync::OnceCell;
 use crate::http::{HttpEngine, HttpInput, HttpOutput, Snippet, SnippetFormat};
 use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
-    AnalyticsDashboard, AnalyticsRange, Collection, CollectionChange, SaveRequest, SavedRequest,
-    Store, StoreError, WorkspaceChange, WorkspaceState,
+    AnalyticsDashboard, AnalyticsRange, Collection, CollectionChange, ExampleChange,
+    ResponseExample, SaveRequest, SavedRequest, Store, StoreError, WorkspaceChange, WorkspaceState,
 };
 
 pub struct DesktopState {
@@ -222,6 +222,33 @@ pub async fn save_request(
         .await?
         .save_request(workspace_id, input)
         .await?)
+}
+
+#[tauri::command]
+pub async fn list_examples(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    request_id: i64,
+) -> Result<Vec<ResponseExample>, CommandError> {
+    Ok(desktop
+        .store()
+        .await?
+        .list_examples(workspace_id, request_id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn mutate_example(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    request_id: i64,
+    change: ExampleChange,
+) -> Result<Vec<ResponseExample>, CommandError> {
+    let store = desktop.store().await?;
+    store
+        .mutate_example(workspace_id, request_id, change)
+        .await?;
+    Ok(store.list_examples(workspace_id, request_id).await?)
 }
 
 #[derive(Deserialize)]

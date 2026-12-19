@@ -32,6 +32,8 @@ pub fn run() -> tauri::Result<()> {
             commands::mutate_collection,
             commands::load_request,
             commands::save_request,
+            commands::list_examples,
+            commands::mutate_example,
             commands::local_api,
             commands::workspace_analytics,
         ])

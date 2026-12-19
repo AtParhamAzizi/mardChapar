@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HttpOutput } from "../../services/http";
+import { ResponseExamples } from "./ResponseExamples";
+import { ResponseTable } from "./ResponseTable";
 
-type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs";
-const panels: Panel[] = ["Body", "Headers", "Cookies", "Tests & logs"];
+type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples";
 const searchLimit = 2000;
 
 function SearchableBody({ body }: { body: string }) {
@@ -61,17 +62,24 @@ function SearchableBody({ body }: { body: string }) {
   </>;
 }
 
-export function ResponseInspector({ output, sending }: { output: HttpOutput | null; sending: boolean }) {
+export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed }: {
+  workspaceId: number; output: HttpOutput | null; sending: boolean; requestId?: number; captureAllowed: boolean;
+}) {
   const [panel, setPanel] = useState<Panel>("Body");
   const [raw, setRaw] = useState(false);
-  const response = output?.response;
+  const response = output?.response ?? undefined;
   const isJson = response?.headers.some(({ name, value }) => name === "content-type" && value.includes("json"));
   const cookies = response?.headers.filter(({ name }) => name === "set-cookie") ?? [];
   const displayBody = useMemo(() => {
     if (!response || raw || !isJson || response.binary || response.truncated) return response?.body;
     try { return JSON.stringify(JSON.parse(response.body), null, 2); } catch { return response.body; }
   }, [response, raw, isJson]);
-  const tests = output?.reports.flatMap((report) => report.tests) ?? [];
+  const reports = output?.reports ?? [];
+  const tests = reports.flatMap((report) => report.tests);
+  const hasOutput = !!response || reports.length > 0;
+  const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : [];
+  if (response) panels.push("Visualize");
+  if (requestId !== undefined) panels.push("Examples");
   const failed = tests.filter((test) => !test.passed).length;
 
   return (
@@ -86,13 +94,15 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
           {tests.length > 0 && <span className={failed ? "http-failed" : "http-passed"}>{tests.length - failed}/{tests.length} tests passed</span>}
         </div>}
       </div>
-      {!output && <p className="http-hint" role="status">{sending ? "Sending request…" : "Send a request to inspect its real response."}</p>}
-      {output && (response || output.reports.length > 0) && (
-        <>
-          <div className="http-tabs" role="group" aria-label="Response sections">
+      {!output && panel !== "Examples" && <p className="http-hint" role="status">{sending ? "Sending request…" : "Send a request to inspect its real response."}</p>}
+      {panels.length > 0 && <div className="http-tabs" role="group" aria-label="Response sections">
             {panels.map((name) => <button className="http-tab" key={name} type="button"
               aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}
-          </div>
+          </div>}
+      {panel === "Examples" && requestId !== undefined && <ResponseExamples key={`${workspaceId}:${requestId}`}
+        workspaceId={workspaceId} requestId={requestId} response={captureAllowed ? response : undefined} />}
+      {panel === "Visualize" && response && <ResponseTable response={response} />}
+      {hasOutput && <>
           {panel === "Body" && (response ? <>
             {(response.truncated || response.binary) && <p className="http-hint">
               {response.binary ? "Binary response displayed as hex. " : ""}
@@ -124,9 +134,9 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
               })}
             </dl>
           </> : <p className="http-hint">No Set-Cookie headers in this response.</p>)}
-          {panel === "Tests & logs" && (output.reports.length ? (
+          {panel === "Tests & logs" && (reports.length ? (
             <div className="http-reports">
-              {output.reports.map(({ stage, logs, tests: stageTests }) => (
+              {reports.map(({ stage, logs, tests: stageTests }) => (
                 <div key={stage}>
                   <h3>{stage}</h3>
                   <ul className="http-tests">
@@ -142,7 +152,7 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
             </div>
           ) : <p className="http-hint">Add a script with <code>mc.test()</code> or <code>console.log()</code> to see results here.</p>)}
         </>
-      )}
+      }
     </section>
   );
 }

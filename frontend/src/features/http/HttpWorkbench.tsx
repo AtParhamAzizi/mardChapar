@@ -17,7 +17,8 @@ const bodyModes: [BodyMode, string][] = [
 const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
-export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
+export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSave, busy }: {
+  workspaceId: number;
   session: HttpSession;
   update: (patch: Partial<HttpSession>) => void;
   send: () => void;
@@ -181,7 +182,8 @@ export function HttpWorkbench({ session, update, send, onNew, onSave, busy }: {
       </section>
       {session.error && <p role="alert" className="error">{session.error}</p>}
       {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}
-      <ResponseInspector output={session.output} sending={sending} />
+      <ResponseInspector workspaceId={workspaceId} output={session.output} sending={sending}
+        requestId={session.saved?.id} captureAllowed={session.responseRequestId === session.saved?.id && !!session.saved} />
     </div>
   );
 }

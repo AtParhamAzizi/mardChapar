@@ -45,6 +45,10 @@ In **Body**, use **Find in body** to search the displayed response preview. Sear
 
 Open **Cookies** to see each `Set-Cookie` header as a name, value, and attributes. Cookies with the same name appear separately. The app does not store them in a cookie jar or attach them to future requests.
 
+Open **Visualize** to view a complete JSON object or array as a table. When an object contains several top-level arrays, select the one to display. The table shows up to 100 rows and 20 columns; use **Body** to see the original response preview.
+
+To keep a response for reference, save the request to a collection and send it without draft edits. In **Examples**, select **Save response as example**, name it, and review or redact the text before saving. Examples store the status and up to 64 KiB of body text locally. They stay with the saved request and can be opened or deleted without sending it again.
+
 ### URL and path parameters
 
 Enter a host and path such as `localhost:8080/customers/:id`. mardChapar uses HTTP when you omit the scheme; enter `https://` explicitly for TLS.

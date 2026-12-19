@@ -146,7 +146,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
                   </section>)}
                 </div>}
         </section>
-        : <HttpWorkbench key={editorVersion} session={session} update={update} send={send}
+        : <HttpWorkbench key={editorVersion} workspaceId={workspaceId} session={session} update={update} send={send}
           onSave={() => { setActionError(""); setSaving(true); }} onNew={() => choose({ kind: "new" })} busy={busy} />}
       {saving && <SaveRequestDialog collections={collections} saved={session.saved} busy={busy}
         error={actionError || libraryError} onClose={() => setSaving(false)} onSubmit={save} />}

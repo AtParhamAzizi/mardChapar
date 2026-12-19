@@ -57,6 +57,12 @@ textarea.http-code { min-height: 132px; width: 100%; resize: vertical; }
 .http-response-search { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .http-response-search input { flex: 0 1 245px; max-width: 100%; }
 .http-preview mark { background: var(--accent); color: var(--base); }
+.http-table { border-collapse: collapse; width: 100%; }
+.http-table th, .http-table td { padding: 6px 9px; text-align: left; vertical-align: top; border: 1px solid var(--line); overflow-wrap: anywhere; min-width: 95px; }
+.http-table th { background: var(--panel); }
+.http-example { padding: 8px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.http-example summary { cursor: pointer; overflow-wrap: anywhere; }
+.http-example[open] > :not(summary) { margin-top: 8px; }
 .http-headers { display: grid; gap: 3px; }
 .http-headers div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; background: var(--base); padding: 6px 8px; border-radius: 5px; overflow-wrap: anywhere; }
 .http-headers dt, .http-reports h3 { font-weight: 650; }

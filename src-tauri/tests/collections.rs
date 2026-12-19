@@ -3,8 +3,8 @@ use mardchapar::{
         ApiKeyLocation, Authorization, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader,
     },
     storage::{
-        CollectionChange, CollectionTarget, RequestTemplate, SaveRequest, Store, StoreError,
-        WorkspaceChange,
+        CollectionChange, CollectionTarget, ExampleChange, RequestTemplate, SaveRequest, Store,
+        StoreError, WorkspaceChange,
     },
 };
 use tempfile::tempdir;
@@ -39,6 +39,59 @@ fn input(target: CollectionTarget) -> SaveRequest {
 
 fn collection(name: &str) -> CollectionTarget {
     CollectionTarget::New { name: name.into() }
+}
+
+#[tokio::test]
+async fn response_examples_persist_and_stay_scoped() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let path = directory.path().join("workspace.sqlite3");
+    let store = Store::open(&path).await?;
+    let workspace = store.snapshot().await?.active_workspace_id;
+    let other = store
+        .mutate(WorkspaceChange::Create {
+            name: "Other".into(),
+        })
+        .await?
+        .active_workspace_id;
+    let request = store
+        .save_request(workspace, input(collection("Samples")))
+        .await?;
+    let save = || ExampleChange::Save {
+        name: "Created".into(),
+        status: 201,
+        body: "{\"id\":1}".into(),
+    };
+    assert!(matches!(
+        store.mutate_example(other, request.id, save()).await,
+        Err(StoreError::MissingRequest)
+    ));
+    store.mutate_example(workspace, request.id, save()).await?;
+    drop(store);
+
+    let store = Store::open(&path).await?;
+    assert!(store.list_examples(other, request.id).await?.is_empty());
+    let examples = store.list_examples(workspace, request.id).await?;
+    assert_eq!(examples.len(), 1);
+    let example = &examples[0];
+    assert_eq!(
+        (example.name.as_str(), example.status, example.body.as_str()),
+        ("Created", 201, "{\"id\":1}")
+    );
+    assert!(matches!(
+        store
+            .mutate_example(other, request.id, ExampleChange::Delete { id: example.id })
+            .await,
+        Err(StoreError::MissingRequest)
+    ));
+    store
+        .mutate_example(
+            workspace,
+            request.id,
+            ExampleChange::Delete { id: example.id },
+        )
+        .await?;
+    assert!(store.list_examples(workspace, request.id).await?.is_empty());
+    Ok(())
 }
 
 #[test]
