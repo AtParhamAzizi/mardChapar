@@ -1,0 +1,63 @@
+name: Offline desktop acceptance
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: offline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev webkit2gtk-driver bubblewrap xvfb xauth dbus-x11
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-stable-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: cargo +stable install tauri-driver --version 2.2.0 --locked
+      - run: npm ci
+      - name: Build desktop with networking available
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: npm run desktop -- build --no-bundle --debug -- --locked
+      - name: Run with loopback only
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if bash scripts/offline-linux.sh >"$RUNNER_TEMP/offline-raw.log" 2>&1; then
+            rg '^PASS: ' "$RUNNER_TEMP/offline-raw.log"
+          else
+            {
+              echo "Isolated desktop acceptance failed. Reproduce with bash scripts/offline-linux.sh."
+              awk '/^  File ".*\/offline_desktop\.py", line [0-9]+, in [[:alnum:]_]+$/ {
+                sub(/^.*\/offline_desktop\.py/, "offline_desktop.py")
+                print
+              } /^bwrap:|^Missing test dependency:/ { print }' "$RUNNER_TEMP/offline-raw.log"
+            } | tee "$RUNNER_TEMP/offline-acceptance.log"
+            rm -f "$RUNNER_TEMP/offline-raw.log"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/offline-raw.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: offline-acceptance-diagnostics
+          path: ${{ runner.temp }}/offline-acceptance.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,44 @@
+name: Dependency security
+on:
+  pull_request:
+    paths:
+      - 'package*.json'
+      - 'frontend/package.json'
+      - 'src-tauri/Cargo.*'
+      - '.github/workflows/security.yml'
+      - '.github/dependabot.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '19 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  npm-audit:
+    name: npm audit (high and critical fail)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm audit --audit-level=high
+  cargo-audit:
+    name: Cargo audit (all vulnerabilities fail)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable install cargo-audit --version 0.22.0 --locked
+      - run: cargo +stable audit --file src-tauri/Cargo.lock

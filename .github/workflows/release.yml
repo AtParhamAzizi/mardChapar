@@ -1,0 +1,152 @@
+name: Release packages
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      draft-release:
+        description: Create a draft GitHub release (version tag only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(node scripts/release.mjs validate "$TAG")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  required:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip-platform-checks: true
+  package:
+    needs: [validate, required]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-stable-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - run: npm ci
+      - if: matrix.platform == 'macos'
+        name: Derive the macOS icon from the bundled mark
+        run: |
+          npm run desktop -- icon src-tauri/icons/mark.svg --output "$RUNNER_TEMP/mardchapar-icons"
+          cp "$RUNNER_TEMP/mardchapar-icons/icon.icns" src-tauri/icons/icon.icns
+      - name: Bundle installers
+        env:
+          APPLE_CERTIFICATE: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ github.ref_type == 'tag' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+        run: |
+          mkdir -p release-artifacts
+          bundle=src-tauri/target/release/bundle
+          case "$PLATFORM" in
+            linux)
+              npm run desktop -- build --ci --no-sign --bundles deb,appimage -- --locked
+              cp "$bundle"/deb/*.deb "$bundle"/appimage/*.AppImage release-artifacts/
+              echo "Linux: unsigned" > release-artifacts/signing-linux.txt
+              ;;
+            windows)
+              npm run desktop -- build --ci --no-sign --bundles nsis -- --locked
+              cp "$bundle"/nsis/*.exe release-artifacts/
+              echo "Windows: unsigned" > release-artifacts/signing-windows.txt
+              ;;
+            macos)
+              signing=(--no-sign)
+              mode=unsigned
+              if [[ -n "$APPLE_CERTIFICATE" || -n "$APPLE_CERTIFICATE_PASSWORD" || -n "$APPLE_SIGNING_IDENTITY" ]]; then
+                : "${APPLE_CERTIFICATE:?Set all three Apple signing secrets}"
+                : "${APPLE_CERTIFICATE_PASSWORD:?Set all three Apple signing secrets}"
+                : "${APPLE_SIGNING_IDENTITY:?Set all three Apple signing secrets}"
+                signing=()
+                mode="Developer ID signed; not notarized"
+              fi
+              npm run desktop -- build --ci "${signing[@]}" --bundles app,dmg --config '{"bundle":{"icon":["icons/icon.icns","icons/128x128.png"]}}' -- --locked
+              app=$(find "$bundle/macos" -maxdepth 1 -name '*.app' -type d -print -quit)
+              test -n "$app"
+              if [[ "$mode" != unsigned ]]; then
+                codesign --verify --deep --strict "$app"
+              fi
+              ditto -c -k --keepParent "$app" release-artifacts/mardChapar-macos.app.zip
+              cp "$bundle"/dmg/*.dmg release-artifacts/
+              echo "macOS: $mode" > release-artifacts/signing-macos.txt
+              ;;
+          esac
+          node scripts/release.mjs checksum release-artifacts "$PLATFORM"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mardchapar-${{ needs.validate.outputs.version }}-${{ matrix.platform }}
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+  draft:
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.draft-release)
+    needs: [validate, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: mardchapar-${{ needs.validate.outputs.version }}-*
+          merge-multiple: true
+          path: release-artifacts
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "$VERSION_TAG" == *-* ]]; then flags=(--prerelease); fi
+          gh release create "$VERSION_TAG" --verify-tag --draft --generate-notes "${flags[@]}" release-artifacts/*
