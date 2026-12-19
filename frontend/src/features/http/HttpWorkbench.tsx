@@ -5,6 +5,7 @@ import { errorMessage } from "../../services/workspaces";
 import { AuthorizationEditor } from "./AuthorizationEditor";
 import { SessionVariables } from "./SessionVariables";
 import { EnvironmentEditor } from "./EnvironmentEditor";
+import { VariableCapture } from "./VariableCapture";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
@@ -34,6 +35,8 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const [caError, setCaError] = useState("");
   const [clearingCookies, setClearingCookies] = useState(false);
   const [cookieMessage, setCookieMessage] = useState<{ text: string; error?: boolean }>();
+  const [capturedText, setCapturedText] = useState<string>();
+  const [capturedName, setCapturedName] = useState("");
   const filePicker = useRef<HTMLInputElement>(null);
   const caPicker = useRef<HTMLInputElement>(null);
   const { request, before, after, variables, sending, testFile, caFile } = session;
@@ -216,7 +219,15 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
       {session.error && <p role="alert" className="error">{session.error}</p>}
       {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}
       <ResponseInspector workspaceId={workspaceId} output={session.output} sending={sending}
-        requestId={session.saved?.id} captureAllowed={session.responseRequestId === session.saved?.id && !!session.saved} />
+        requestId={session.saved?.id} captureAllowed={session.responseRequestId === session.saved?.id && !!session.saved}
+        onCapture={setCapturedText} />
+      {capturedName && <p role="status" className="http-hint">Saved session variable <code>{`{{${capturedName}}}`}</code>.</p>}
+      {capturedText !== undefined && <VariableCapture value={capturedText} variables={variables}
+        onClose={() => setCapturedText(undefined)} onSave={(next, name) => {
+          update({ variables: next });
+          setCapturedName(name);
+          setCapturedText(undefined);
+        }} />}
     </div>
   );
 }

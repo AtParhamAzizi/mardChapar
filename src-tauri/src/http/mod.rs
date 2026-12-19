@@ -413,6 +413,22 @@ fn effective_variables(environment: &Variables, session: &Variables) -> Variable
             .iter()
             .map(|(name, value)| (name.clone(), value.clone())),
     );
+    let now = time::OffsetDateTime::now_utc();
+    effective
+        .entry("$guid".into())
+        .or_insert_with(|| Value::String(uuid::Uuid::new_v4().to_string()));
+    effective
+        .entry("$timestamp".into())
+        .or_insert_with(|| Value::from(now.unix_timestamp()));
+    effective.entry("$isoTimestamp".into()).or_insert_with(|| {
+        Value::String(format!(
+            "{}T{:02}:{:02}:{:02}Z",
+            now.date(),
+            now.hour(),
+            now.minute(),
+            now.second()
+        ))
+    });
     effective
 }
 

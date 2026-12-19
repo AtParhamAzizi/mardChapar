@@ -7,11 +7,12 @@ import { RequestDiagnostics } from "./RequestDiagnostics";
 type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
 const searchLimit = 2000;
 
-function SearchableBody({ body }: { body: string }) {
+function SearchableBody({ body, onCapture }: { body: string; onCapture?: (value: string) => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const preview = useRef<HTMLPreElement>(null);
   const highlight = useRef<HTMLElement>(null);
+  const [selected, setSelected] = useState("");
   const { matches, capped } = useMemo(() => {
     const matches: { start: number; end: number }[] = [];
     if (query) {
@@ -43,6 +44,12 @@ function SearchableBody({ body }: { body: string }) {
   const move = (direction: number) => {
     if (matches.length) setIndex((activeIndex + direction + matches.length) % matches.length);
   };
+  const readSelection = () => {
+    const selection = window.getSelection();
+    const region = preview.current;
+    setSelected(selection?.anchorNode && selection.focusNode && region?.contains(selection.anchorNode) &&
+      region.contains(selection.focusNode) ? selection.toString() : "");
+  };
   return <>
     <div className="http-response-search">
       <input type="search" className="http-input" aria-label="Search response body" placeholder="Find in body"
@@ -57,14 +64,18 @@ function SearchableBody({ body }: { body: string }) {
         (activeIndex + 1).toLocaleString() + " of " + matches.length.toLocaleString() + (capped ? "+ matches" : " matches") :
         "No matches")}</span>
     </div>
-    <pre className="http-code http-preview" aria-label="Response body" tabIndex={0} ref={preview}>
+    <pre className="http-code http-preview" aria-label="Response body" tabIndex={0} ref={preview}
+      onMouseUp={onCapture ? readSelection : undefined} onKeyUp={onCapture ? readSelection : undefined}>
       {active ? <>{body.slice(0, active.start)}<mark ref={highlight}>{body.slice(active.start, active.end)}</mark>{body.slice(active.end)}</> : body}
     </pre>
+    {onCapture && <button className="button self-start" type="button" disabled={!selected}
+      onClick={() => onCapture(selected)}>Save selection as variable</button>}
   </>;
 }
 
-export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed }: {
+export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed, onCapture }: {
   workspaceId: number; output: HttpOutput | null; sending: boolean; requestId?: number; captureAllowed: boolean;
+  onCapture: (value: string) => void;
 }) {
   const [panel, setPanel] = useState<Panel>("Body");
   const [raw, setRaw] = useState(false);
@@ -113,7 +124,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
             </p>}
             {isJson && !response.truncated && !response.binary &&
               <label className="http-raw"><input type="checkbox" checked={raw} onChange={(event) => setRaw(event.target.checked)} /> Raw JSON</label>}
-            {displayBody ? <SearchableBody body={displayBody} /> :
+            {displayBody ? <SearchableBody key={raw ? "raw" : "formatted"} body={displayBody} onCapture={response.binary || sending ? undefined : onCapture} /> :
               <p className="http-hint">The response has no body.</p>}
           </> : <p className="http-hint">No HTTP response was received.</p>)}
           {panel === "Headers" && (response?.headers.length ? (

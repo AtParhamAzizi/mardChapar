@@ -45,6 +45,10 @@ Open **Environments** in the request editor and create a group such as **Local**
 
 Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the session scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
 
+In the response **Body**, select text and choose **Save selection as variable** to reuse that text as a session variable. Select just the value you need, excluding surrounding quotes or punctuation.
+
+Use `{{$guid}}` for a UUID, `{{$timestamp}}` for Unix seconds, or `{{$isoTimestamp}}` for a UTC timestamp. These defaults resolve when sending or generating code. Repeated references use the same value within a single preparation, and explicitly defined variables take precedence.
+
 ### Inspect responses
 
 In **Body**, use **Find in body** to search the displayed response preview. Search is case-insensitive and treats punctuation literally. Use **Previous** and **Next**, or **Shift+Enter** and **Enter**, to move between matches. For truncated responses, search covers the visible preview.

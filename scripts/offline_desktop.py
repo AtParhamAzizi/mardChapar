@@ -972,6 +972,37 @@ def verify_environments(app, origin):
     assert not app.find('[aria-label="Remove variable env_target"]'), "Preview wrote a session variable"
 
 
+def verify_variable_capture(app, origin):
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    url = '[aria-label="Request URL"]'
+    body = '[aria-label="Response body"]'
+    app.type(url, origin + "/capture-source")
+    app.button("Send")
+    wait_until(lambda: app.find(body), "response to capture")
+    app.js("""
+        const preview = document.querySelector('[aria-label="Response body"]');
+        const text = preview.firstChild;
+        const start = text.textContent.indexOf('capture-source');
+        const range = document.createRange();
+        range.setStart(text, start);
+        range.setEnd(text, start + 'capture-source'.length);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        preview.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        document.querySelector('[aria-label="HTTP response"] button.self-start').scrollIntoView({block: 'center'});
+    """)
+    app.button("Save selection as variable")
+    app.type('dialog input[name="captured-variable-name"]', "captured_path")
+    app.button("Set variable", "//dialog")
+    app.type(url, origin + "/reused/{{captured_path}}", clear=True)
+    app.button("Send")
+    wait_until(lambda: app.js(f"return JSON.parse(document.querySelector({json.dumps(body)})?.textContent || '{{}}').path")
+               == "/reused/capture-source", "captured value reused in a request")
+
+
 def verify_saved_example(app):
     app.button("Examples")
     app.button("Save response as example")
@@ -1098,6 +1129,7 @@ def run():
                 verify_signing(app, origin)
                 verify_response_tools(app, origin)
                 verify_environments(app, origin)
+                verify_variable_capture(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

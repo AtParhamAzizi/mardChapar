@@ -1,5 +1,15 @@
 export const articles = [
   {
+    title: "Capture response text and use dynamic variables",
+    summary: "Save part of a response, or generate a request ID and timestamp.",
+    steps: [
+      "In the response Body, select the exact text you want to reuse and choose Save selection as variable.",
+      "Name it and use the placeholder in a later request. Captured values stay in this workspace session.",
+      "Use {{$guid}}, {{$timestamp}}, or {{$isoTimestamp}} in a request to generate a UUID or timestamp when sending or previewing code.",
+    ],
+    example: "Set X-Request-ID to {{$guid}} and refer to the same ID in the request body.",
+  },
+  {
     title: "Switch targets with session environments",
     summary: "Use one request with different variable values for local and staging.",
     steps: [

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Variables } from "../../services/http";
+import { setTextVariable } from "./variableValues";
 
 export function SessionVariables({ variables, disabled, onChange, environment = false, overrides }: {
   variables: Variables; disabled: boolean; onChange: (variables: Variables) => void; environment?: boolean; overrides?: Variables;
@@ -8,7 +9,6 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const names = Object.keys(variables);
-  const encoder = new TextEncoder();
 
   return <div className="http-editor">
     {environment
@@ -16,17 +16,12 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
       : <p className="http-hint">Session variables stay in this workspace and clear when the app closes. Add a variable here or set it with <code>mc.setvariable("name", value)</code>.</p>}
     <form className="http-editor" onSubmit={(event) => {
       event.preventDefault();
-      const key = name.trim();
-      if (!key || encoder.encode(key).length > 128 || /[{}\p{Cc}]/u.test(key)) {
-        setError("Use a variable name of 1 to 128 bytes without braces or control characters.");
+      try {
+        onChange(setTextVariable(variables, name, value));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not set the variable.");
         return;
       }
-      const next = { ...variables, [key]: value };
-      if (Object.keys(next).length > 128 || encoder.encode(JSON.stringify(next)).length > 65536) {
-        setError("Keep variables within 128 entries and 64 KiB total.");
-        return;
-      }
-      onChange(next);
       setName("");
       setValue("");
       setError("");

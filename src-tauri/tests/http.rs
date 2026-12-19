@@ -882,6 +882,55 @@ async fn rejects_invalid_path_bindings_without_a_send() -> Result<(), Box<dyn st
 }
 
 #[tokio::test]
+async fn dynamic_variables_are_consistent_within_a_send_and_fresh_between_sends()
+-> Result<(), Box<dyn std::error::Error>> {
+    let address = serve(2, |_, headers, body| {
+        let id = headers
+            .iter()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("x-request-id")
+                    .then_some(value.trim())
+            })
+            .unwrap_or_default();
+        let mut data: Value = serde_json::from_str(body).unwrap();
+        data["header"] = json!(id);
+        (200, serde_json::to_vec(&data).unwrap())
+    })?;
+    let engine = HttpEngine::default();
+    let mut previous = None;
+    for _ in 0..2 {
+        let mut req = input("POST", &address)?;
+        req.request.body_mode = BodyMode::Json;
+        req.request.body =
+            r#"{"id":"{{$guid}}","seconds":{{$timestamp}},"iso":"{{$isoTimestamp}}"}"#.into();
+        req.request.headers.push(RequestHeader {
+            name: "X-Request-ID".into(),
+            value: "{{$guid}}".into(),
+            disabled: false,
+        });
+        let output = engine.run(req).await;
+        assert_eq!(output.error, None);
+        assert!(output.variables.is_empty());
+        let payload: Value = serde_json::from_str(&output.response.unwrap().body)?;
+        let id = uuid::Uuid::parse_str(payload["id"].as_str().unwrap())?;
+        assert_eq!(id.get_version_num(), 4);
+        assert_eq!(payload["id"], payload["header"]);
+        assert!(
+            payload["seconds"]
+                .as_i64()
+                .unwrap()
+                .abs_diff(time::OffsetDateTime::now_utc().unix_timestamp())
+                < 5
+        );
+        assert!(payload["iso"].as_str().unwrap().ends_with('Z'));
+        assert_ne!(Some(id), previous);
+        previous = Some(id);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn request_urls_accept_hosts_and_explicit_http_schemes()
 -> Result<(), Box<dyn std::error::Error>> {
     let engine = HttpEngine::default();
