@@ -6,13 +6,15 @@ export type Snapshot = {
   activeWorkspaceId: number;
   workspaces: Workspace[];
   theme: Theme;
+  maxConcurrentRequests: number;
   databasePath: string;
 };
 export type Change =
   | { kind: "create"; name: string }
   | { kind: "rename"; id: number; name: string }
   | { kind: "select" | "delete"; id: number }
-  | { kind: "setTheme"; theme: Theme };
+  | { kind: "setTheme"; theme: Theme }
+  | { kind: "setConcurrency"; limit: number };
 
 export const loadWorkspaces = () => invoke<Snapshot>("workspace_state");
 export const changeWorkspace = (change: Change) =>

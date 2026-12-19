@@ -164,3 +164,37 @@ textarea.http-code { min-height: 132px; width: 100%; resize: vertical; }
   .workbench-panels { grid-template-columns: minmax(0, 1fr) !important; }
   .workbench-divider, .layout-toggle { display: none; }
 }
+.http-execution-status,
+.http-execution-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.http-execution-status {
+  min-height: 20px;
+  font-size: 12px;
+}
+
+.http-execution-feedback {
+  margin-top: 12px;
+}
+
+.http-execution-feedback pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.http-execution-spinner {
+  flex: none;
+  animation: http-execution-spin 1s linear infinite;
+}
+
+@keyframes http-execution-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .http-execution-spinner { animation: none; }
+}

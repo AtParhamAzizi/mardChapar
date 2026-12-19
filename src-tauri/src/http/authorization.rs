@@ -419,9 +419,7 @@ fn check_signing(headers: &HeaderMap, url: &Url) -> Result<(), String> {
 fn nonempty_credential<'a>(variables: &'a Variables, name: &str) -> Result<&'a str, String> {
     let value = credential(variables, name)?;
     if value.is_empty() {
-        return Err(format!(
-            "Set a non-empty value for session variable: {name}"
-        ));
+        return Err("Set a non-empty value for the authorization variable.".into());
     }
     Ok(value)
 }
@@ -499,7 +497,7 @@ fn credential<'a>(variables: &'a Variables, name: &str) -> Result<&'a str, Strin
     let value = variables
         .get(name)
         .and_then(|value| value.as_str())
-        .ok_or_else(|| format!("Set a text value for session variable: {name}"))?;
+        .ok_or("Set a text value for the authorization variable.")?;
     if value.len() > 8192 || value.chars().any(char::is_control) {
         return Err(
             "Authorization values must be at most 8 KiB and contain no control characters.".into(),

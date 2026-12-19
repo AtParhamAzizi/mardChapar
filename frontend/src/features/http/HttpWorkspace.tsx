@@ -7,16 +7,17 @@ import { CollectionOverview, ImportCollectionDialog } from "./CollectionOverview
 import { HttpWorkbench } from "./HttpWorkbench";
 import { hasDraftEdits, maxRequestTabs, type HttpSession, type RequestTab } from "./useHttpSessions";
 import { RequestTabs } from "./RequestTabs";
+import { canCancelWithEscape } from "./requestExecution";
 
 export type WorkspaceAction = { kind: "new" | "duplicate" | "import" | "console" } |
   { kind: "open" | "overview"; id: number } | { kind: "folder"; query: string };
 type CollectionEditor = "new" | Pick<Collection, "id" | "name"> | { id: number; parent: string[] };
 
-export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, update, send, setDraft, intent, consume,
+export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, update, send, cancel, setDraft, intent, consume,
   tabs, addTab, selectTab, closeTab, relocate }: {
   workspaceId: number; showLibrary: boolean; showEditor: () => void;
   session: HttpSession; update: (patch: Partial<HttpSession>) => void;
-  send: () => void; setDraft: (saved?: SavedRequest, preferredCollection?: RequestLocation) => void;
+  send: () => void; cancel: () => void; setDraft: (saved?: SavedRequest, preferredCollection?: RequestLocation) => void;
   intent?: WorkspaceAction; consume: () => void;
   tabs: RequestTab[];
   addTab: (duplicate: boolean) => void;
@@ -38,7 +39,8 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   const [requestActions, setRequestActions] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [closing, setClosing] = useState<RequestTab>();
+  const [closingId, setClosing] = useState<number>();
+  const closing = tabs.find(({ id }) => id === closingId);
   const [query, setQuery] = useState("");
   const [moving, setMoving] = useState<{ id: number; source: number; name: string; folder: string[] }>();
   const [destination, setDestination] = useState("");
@@ -78,7 +80,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   }, [workspaceId, needsLibrary, revision]);
 
   const lock = async (operation: () => Promise<void>) => {
-    if (pending.current || session.sending) return;
+    if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setActionError("");
@@ -172,7 +174,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
     });
   }
   function requestClose(tab: RequestTab) {
-    if (hasDraftEdits(tab)) setClosing(tab);
+    if (tab.sending || hasDraftEdits(tab)) setClosing(tab.id);
     else closeTab(tab.id);
   }
 
@@ -238,14 +240,23 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   }
 
   useEffect(() => {
-    if (showLibrary || session.sending || busy) return;
+    if (showLibrary) return;
     const handle = (event: KeyboardEvent) => {
-      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat || document.querySelector("dialog[open]")) return;
+      const dialog = !!document.querySelector("dialog[open]");
+      if (canCancelWithEscape(event.key, event.defaultPrevented, dialog || event.isComposing ||
+        !!(event.target instanceof Element && event.target.closest('select, [aria-expanded="true"], [role="menu"], [role="listbox"]')))) {
+        if (session.sending && session.execution?.state !== "cancelling") {
+          event.preventDefault();
+          cancel();
+        }
+        return;
+      }
+      if (event.defaultPrevented || busy || (!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat || dialog) return;
       const key = event.key.toLowerCase();
-      if (key === "enter" && !event.shiftKey && session.request.url.trim()) {
+      if (key === "enter" && !session.sending && !event.shiftKey && session.request.url.trim()) {
         event.preventDefault();
         document.querySelector<HTMLFormElement>(".http-send")?.requestSubmit();
-      } else if (key === "s" && !event.shiftKey && session.request.url.trim()) {
+      } else if (key === "s" && !session.sending && !event.shiftKey && session.request.url.trim()) {
         event.preventDefault();
         if (session.saved) save(session.saved.name, existingTarget({ id: session.saved.collectionId, path: session.saved.folder }));
         else { setActionError(""); setSaving(true); }
@@ -259,7 +270,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [showLibrary, session, busy, canAdd, tabs, addTab, selectTab]);
+  }, [showLibrary, session, busy, canAdd, tabs, addTab, selectTab, cancel]);
 
   return (
     <>
@@ -320,18 +331,21 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
                 </div>}
         </section>
         : <>
-          <RequestTabs tabs={tabs} active={session.id} disabled={busy || session.sending} canAdd={canAdd}
+          <RequestTabs tabs={tabs} active={session.id} disabled={busy} canAdd={canAdd}
             add={(duplicate) => { setFocusUrl(!duplicate); addTab(duplicate); }}
             select={(id) => { setFocusUrl(false); selectTab(id); }} close={requestClose} />
-          <HttpWorkbench key={`${session.id}:${editorVersion}`} workspaceId={workspaceId} session={session} update={update} send={send}
+          <HttpWorkbench key={`${session.id}:${editorVersion}`} workspaceId={workspaceId} session={session} update={update} send={send} cancel={cancel}
             focusUrl={focusUrl} showConsole={showConsole} onActions={() => setRequestActions(true)}
             onSave={() => { setActionError(""); setSaving(true); }} onNew={() => choose({ kind: "new" })} busy={busy} />
         </>}
-      {closing && <CollectionDialog title="Close unsaved tab?" busy={false} onClose={() => setClosing(undefined)}>
-        <p className="dialog-copy">This request has changes that haven’t been saved.</p>
+      {closing && <CollectionDialog title={closing.sending ? "Request is still running" : hasDraftEdits(closing) ? "Close unsaved tab?" : "Close request tab?"} busy={false} onClose={() => setClosing(undefined)}>
+        {closing.sending && <p className="dialog-copy">Closing this tab will cancel the current request.</p>}
+        {hasDraftEdits(closing) && <p className="dialog-copy">This request has changes that haven’t been saved. Closing will discard them.</p>}
         <div className="mt-5 flex justify-end gap-2">
-          <button className="button" type="button" autoFocus onClick={() => setClosing(undefined)}>Keep tab</button>
-          <button className="button danger" type="button" onClick={() => { closeTab(closing.id); setClosing(undefined); }}>Discard tab</button>
+          <button className="button" type="button" autoFocus onClick={() => setClosing(undefined)}>Keep tab open</button>
+          <button className="button danger" type="button" onClick={() => { closeTab(closing.id); setClosing(undefined); }}>
+            {closing.sending ? "Cancel request and close" : hasDraftEdits(closing) ? "Discard tab" : "Close tab"}
+          </button>
         </div>
       </CollectionDialog>}
       {moving && <CollectionDialog title={`Move ${moving.name}`} busy={busy} onClose={() => setMoving(undefined)}>

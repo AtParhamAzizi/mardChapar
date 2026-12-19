@@ -25,6 +25,8 @@ static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 pub enum StoreError {
     #[error("Use a workspace name of 1 to 80 characters without control characters.")]
     InvalidName,
+    #[error("Maximum concurrent requests must be between 1 and 100.")]
+    InvalidConcurrency,
     #[error("That workspace name is already in use.")]
     DuplicateName,
     #[error("That workspace no longer exists.")]

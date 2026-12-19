@@ -74,10 +74,18 @@
     if (logs.length < 64) logs.push(values.slice(0, 16).map(describe).join(" ").slice(0, 512));
   };
   let error = null;
+  let script;
   try {
-    syncOnly(makeFunction("mc", "console", '"use strict";\n' + source)(mc, Object.freeze({ log, warn: log, error: log })));
+    script = makeFunction("mc", "console", '"use strict";\n' + source);
   } catch (cause) {
-    error = describe(cause?.message ?? cause);
+    error = cause instanceof SyntaxError ? "syntax" : "execution";
+  }
+  if (script) {
+    try {
+      syncOnly(script(mc, Object.freeze({ log, warn: log, error: log })));
+    } catch {
+      error = "execution";
+    }
   }
   return stringify({ request: response || error ? null : request, variables, logs, tests, error });
 })

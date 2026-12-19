@@ -46,7 +46,12 @@ def request(method, path, body=None):
 def wait_until(action, description="desktop state"):
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
-        value = action()
+        try:
+            value = action()
+        except WebDriverError as error:
+            if not str(error).startswith("stale element reference:"):
+                raise
+            value = None
         if value:
             return value
         time.sleep(0.15)
@@ -1060,8 +1065,9 @@ def verify_environments(app, origin):
     scroll_to(toggle)
     app.click(toggle)
     app.button("Send")
-    wait_until(lambda: app.js("return document.querySelector('[role=alert]')?.textContent")
-               == "Missing session variable: env_target", "disabled environment variable is not resolved")
+    wait_until(lambda: "Unresolved variable" in
+               (app.js("return document.querySelector('.request-error [role=alert]')?.textContent") or ""),
+               "disabled environment variable is not resolved")
 
     app.button("Duplicate environment")
     app.type("dialog input", "Copied local")
@@ -1305,6 +1311,94 @@ def verify_collection_moves(app):
     app.button("Close", "//dialog")
 
 
+def set_concurrency(app, limit):
+    app.button("Settings")
+    selector = 'input[aria-describedby="http-concurrency-help"]'
+    app.type(selector, str(limit), clear=True)
+    app.button("Save limit")
+    wait_until(lambda: app.js(f"return document.querySelector('{selector}')?.value") == str(limit)
+               and app.js("return [...document.querySelectorAll('button')].find(button => button.textContent === 'Save limit')?.disabled"),
+               "saved HTTP concurrency limit")
+
+
+def verify_request_execution(app):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class ExecutionFixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/held":
+                entered.set()
+                release.wait(timeout=120)
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ExecutionFixture) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        origin = f"http://127.0.0.1:{server.server_port}"
+        url = '[aria-label="Request URL"]'
+        tabs = ".request-tablist .request-tab-item"
+        try:
+            app.button("Overview")
+            app.new_workspace("Request execution")
+            app.heading("Request execution")
+            set_concurrency(app, 1)
+            start_analytics(app)
+            app.type(url, origin + "/held", clear=True)
+            app.button("Settings", "//div[@aria-label='Request sections']")
+            app.type(".http-timeout input", "120000", clear=True)
+            app.button("Send")
+            assert entered.wait(5), "held request did not reach loopback server"
+            wait_until(lambda: "Sending" in (app.js("return document.querySelector('.http-execution-status')?.textContent") or ""))
+            app.click('[aria-label="Add request tab"]')
+            app.type(url, origin + "/fast")
+            app.button("Send")
+            wait_until(lambda: "Waiting in queue" in (app.js("return document.querySelector('.http-execution-status')?.textContent") or ""))
+            assert app.find(tabs + ':first-child [aria-label="Request active"]')
+            app.click('[aria-label="Open command palette"]')
+            app.type('[aria-label="Search commands"]', "\ue00c")
+            wait_until(lambda: not app.find("dialog[open]"), "Escape dismissed the palette")
+            assert "Waiting in queue" in app.js("return document.querySelector('.http-execution-status').textContent")
+            app.button("Cancel")
+            wait_until(lambda: "Request cancelled" in app.js("return document.body.innerText"))
+            assert app.js(f"return document.querySelector('{url}').value") == origin + "/fast"
+            app.button("Send again")
+            wait_until(lambda: "Waiting in queue" in app.js("return document.body.innerText"))
+            set_concurrency(app, 2)
+            app.button("HTTP client")
+            wait_until(lambda: app.js("return document.querySelector('.http-response-meta strong')?.textContent") == "204 No Content",
+                       "next request finished after increasing the limit")
+            app.click(tabs + ":first-child > button:first-child")
+            app.click(tabs + ":first-child > button:last-child")
+            assert "Request is still running" in app.js("return document.querySelector('dialog').innerText")
+            assert "haven’t been saved" in app.js("return document.querySelector('dialog').innerText")
+            app.button("Keep tab open", "//dialog")
+            app.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+            wait_until(lambda: "Request cancelled" in app.js("return document.body.innerText"))
+            assert app.js(f"return document.querySelector('{url}').value") == origin + "/held"
+            entered.clear()
+            app.button("Send again")
+            assert entered.wait(5), "repeated held request did not reach loopback server"
+            app.click(tabs + ":first-child > button:last-child")
+            app.button("Cancel request and close", "//dialog")
+            wait_until(lambda: app.js(f"return document.querySelectorAll('{tabs}').length") == 1, "running tab closed")
+            assert app.js("return document.querySelector('.http-response-meta strong')?.textContent") == "204 No Content"
+            app.button("History")
+            assert "Cancelled" in app.js("return document.body.innerText")
+            assert origin not in app.js("return document.querySelector('main').innerText")
+            app.button("Analytics")
+            wait_until(lambda: app.js("return document.querySelector('[data-metric=calls]')?.textContent") == "1",
+                       "only completed request counted in analytics")
+        finally:
+            release.set()
+            server.shutdown()
+            worker.join(timeout=3)
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -1314,6 +1408,12 @@ def run():
     ) as driver:
         try:
             wait_until(driver_ready)
+            if os.environ.get("MARDCHAPAR_ACCEPTANCE_EXECUTION_ONLY") == "1":
+                with Desktop() as app:
+                    app.heading("HTTP client")
+                    verify_request_execution(app)
+                print("PASS: isolated request cancellation and queueing.")
+                return
             with Desktop() as app:
                 app.heading("HTTP client")
                 assert app.js("return location.protocol") == "tauri:", "Frontend is using a dev server"
@@ -1370,6 +1470,7 @@ def run():
                 )
 
                 app.button("Settings")
+                set_concurrency(app, 3)
                 app.button("White Crimson")
                 wait_until(lambda: app.js("return getComputedStyle(document.documentElement).colorScheme") == "light")
                 app.click('[aria-label="Light theme"]')
@@ -1400,6 +1501,8 @@ def run():
                 assert app.js("return document.documentElement.dataset.theme") == "light"
                 assert app.js("return document.querySelectorAll('select option').length") == 2
                 assert app.js("return getComputedStyle(document.querySelector('.desktop')).display") == "grid"
+                app.button("Settings")
+                assert app.js("return document.querySelector('input[aria-describedby=http-concurrency-help]').value") == "3"
                 app.button("Collections")
                 verify_collection_management(app)
                 app.button("Overview")
@@ -1420,13 +1523,14 @@ def run():
                 verify_instrument_workbench(app, origin)
                 verify_intellisense(app)
                 verify_collection_moves(app)
+                verify_request_execution(app)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP settings, JavaScript, response search and cookies, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP settings, independent cancellation and queueing, JavaScript, response search and cookies, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide, preferences and theme.")
 
 
 if __name__ == "__main__":

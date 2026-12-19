@@ -1,4 +1,4 @@
-import { ChevronDown, Columns2, Ellipsis, Plus, Save, Send, Terminal } from "lucide-react";
+import { ChevronDown, Columns2, Ellipsis, Plus, Save, Send, Square, Terminal } from "lucide-react";
 import { usePreference } from "../../app/usePreference";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
@@ -17,6 +17,9 @@ import { indexVariables } from "./autocomplete/variables";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 import { queryFromUrl } from "./requestUrl";
+import { ExecutionFailure, ExecutionStatus } from "./ExecutionFeedback";
+import { resendingRequiresConfirmation } from "./requestFailures";
+import { CollectionDialog } from "./CollectionDialogs";
 
 const standardMethods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE"];
 const bodyModes: [BodyMode, string][] = [
@@ -42,11 +45,12 @@ function RequestVariableList({ request, variables, environment }: {
   </details>;
 }
 
-export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSave, busy, focusUrl, showConsole, onActions }: {
+export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNew, onSave, busy, focusUrl, showConsole, onActions }: {
   workspaceId: number;
   session: HttpSession;
   update: (patch: Partial<HttpSession>) => void;
   send: () => void;
+  cancel: () => void;
   onNew: () => void;
   onSave: () => void;
   busy: boolean;
@@ -66,6 +70,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const [cookieMessage, setCookieMessage] = useState<{ text: string; error?: boolean }>();
   const [capturedText, setCapturedText] = useState<string>();
   const [capturedName, setCapturedName] = useState("");
+  const [confirmResend, setConfirmResend] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
   const urlField = useRef<HTMLInputElement>(null);
   useEffect(() => { if (focusUrl) urlField.current?.focus(); }, [focusUrl]);
@@ -122,7 +127,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         {session.saved && <p className="http-saved-label">
           <strong>{session.saved.name}</strong> · {hasDraftEdits(session) ? "Unsaved edits" : "Saved locally"}
         </p>}
-        <form className="http-send" onSubmit={(event) => { event.preventDefault(); if (!clearingCookies) send(); }}>
+        <form className="http-send" onSubmit={(event) => { event.preventDefault(); if (!clearingCookies && !sending) send(); }}>
           <div className="http-method-wrap"><select className="http-input http-method" aria-label="HTTP method" value={custom ? "custom" : request.method}
             disabled={sending} onChange={(event) => {
               const value = event.target.value;
@@ -138,8 +143,12 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
           <input className="http-input http-url" ref={urlField} aria-label="Request URL" placeholder="https://api.example.com/v1"
             value={request.url} onChange={(event) => patchRequest({ url: event.target.value })}
             spellCheck={false} autoComplete="off" disabled={sending} />
-          <button className="button primary http-send-button" disabled={sending || clearingCookies}><Send size={16} /> {sending ? "Sending…" : "Send"}</button>
+          {sending ? <button className="button http-send-button" type="button" onClick={cancel}
+            disabled={session.execution?.state === "cancelling"} title="Cancel selected request (Escape)">
+            <Square size={14} aria-hidden="true" /> {session.execution?.state === "cancelling" ? "Cancelling…" : "Cancel"}
+          </button> : <button className="button primary http-send-button" disabled={clearingCookies}><Send size={16} aria-hidden="true" /> Send</button>}
         </form>
+        {session.execution && <ExecutionStatus execution={session.execution} />}
         <div className="http-tabs" role="group" aria-label="Request sections">
           {sections.map((name) => <button className="http-tab" key={name} type="button"
             aria-pressed={section === name} onClick={() => setSection(name)}>{name === "Query" ? "Params" : name}</button>)}
@@ -283,6 +292,17 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         </button>}
       </div>}
       {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}
+      {!sending && session.lastAttempt?.failure && <ExecutionFailure key={session.lastAttempt.failure.code} failure={session.lastAttempt.failure}
+        previous={session.lastAttempt.failure.code === "REQUEST_CANCELLED" && !!session.output?.response}
+        navigate={(destination) => {
+          if (destination === "URL") { urlField.current?.focus(); return; }
+          if (destination === "Scripts") setScript(session.lastAttempt?.failure?.stage === "postResponseScript" ? "Post-response" : "Pre-request");
+          setSection(destination);
+        }} resend={() => {
+          if (clearingCookies) return;
+          if (resendingRequiresConfirmation(request.method, before)) setConfirmResend(true);
+          else send();
+        }} />}
       </div>
       {layout === "side" && <div className="workbench-divider" role="separator" aria-label="Resize request and response"
         aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={split} tabIndex={0}
@@ -297,11 +317,18 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
           const bounds = panels.current?.getBoundingClientRect();
           if (bounds) setSplit(Math.max(32, Math.min(68, Math.round((event.clientX - bounds.left) / bounds.width * 100))));
         }} />}
-      <ResponseInspector workspaceId={workspaceId} output={session.output} sending={sending} showConsole={showConsole}
-        requestId={session.saved?.id} captureAllowed={session.responseRequestId === session.saved?.id && !!session.saved}
+      <ResponseInspector workspaceId={workspaceId} output={sending ? null : session.output} sending={sending} showConsole={showConsole}
+        requestId={session.saved?.id} captureAllowed={!sending && session.responseRequestId === session.saved?.id && !!session.saved}
         onCapture={setCapturedText} />
       </div>
       {capturedName && <p role="status" className="http-hint">Saved session variable <code>{`{{${capturedName}}}`}</code>.</p>}
+      {confirmResend && <CollectionDialog title="Send this request again?" busy={false} onClose={() => setConfirmResend(false)}>
+        <p className="dialog-copy">The server may already have processed the previous attempt. Sending again could repeat its effects.</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="button" type="button" autoFocus onClick={() => setConfirmResend(false)}>Keep editing</button>
+          <button className="button primary" type="button" onClick={() => { setConfirmResend(false); if (!sending) send(); }}>Send again</button>
+        </div>
+      </CollectionDialog>}
       {capturedText !== undefined && <VariableCapture value={capturedText} variables={variables}
         onClose={() => setCapturedText(undefined)} onSave={(next, name) => {
           update({ variables: next });

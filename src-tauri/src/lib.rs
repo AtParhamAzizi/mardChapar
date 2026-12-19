@@ -1,4 +1,6 @@
 mod commands;
+pub mod error;
+mod executions;
 pub mod http;
 #[cfg(target_os = "linux")]
 mod linux_display;
@@ -26,6 +28,8 @@ pub fn run() -> tauri::Result<()> {
             commands::workspace_state,
             commands::mutate_workspace,
             commands::send_http,
+            commands::send_http_execution,
+            commands::cancel_http,
             commands::clear_session_cookies,
             commands::curl_snippet,
             commands::code_snippet,
@@ -40,5 +44,11 @@ pub fn run() -> tauri::Result<()> {
             commands::local_api,
             commands::workspace_analytics,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<commands::DesktopState>().shutdown_requests();
+            }
+        });
+    Ok(())
 }

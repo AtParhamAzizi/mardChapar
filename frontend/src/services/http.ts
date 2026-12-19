@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Field = { name: string; value: string };
 export type RequestHeader = Field & { disabled?: boolean };
@@ -55,11 +55,24 @@ export type ScriptReport = {
   tests: { name: string; passed: boolean; message: string | null }[];
 };
 
+export type AppFailure = {
+  code: string;
+  category: "network" | "request" | "variables" | "execution" | "scripting" | "response" | "storage" | "general";
+  message: string;
+  stage: string;
+  retryable: boolean;
+};
+
+type ExecutionIdentity = { executionId: string; workspaceId: number; tabId: number };
+export type ExecutionUpdate = ExecutionIdentity & { state: "queued" | "running" };
+
 export type HttpOutput = {
   response: ResponsePreview | null;
   reports: ScriptReport[];
   variables: Variables;
   error: string | null;
+  failure?: AppFailure | null;
+  queueMs?: number | null;
   analyticsWarning: string | null;
   phase: "prepare" | "beforeScript" | "exchange" | "afterScript" | "complete";
 };
@@ -83,16 +96,24 @@ function readTestFile(file: File) {
   });
 }
 
-export async function sendHttp(workspaceId: number, input: HttpInput, { testFile, caFile, useSessionCookies }: {
+export async function sendHttp(identity: ExecutionIdentity, input: HttpInput, { testFile, caFile, useSessionCookies }: {
   testFile?: File; caFile?: File; useSessionCookies?: boolean;
-}) {
+}, onUpdate: (update: ExecutionUpdate) => void, isCancelled: () => boolean) {
   if (caFile && caFile.size > MAX_CA_FILE_BYTES) throw new Error("CA files must be 256 KiB or smaller.");
   const [fileData, caPem] = await Promise.all([
     input.request.bodyMode === "binary" && testFile ? readTestFile(testFile) : undefined,
     caFile?.text().catch(() => { throw new Error("Could not read the CA file. Choose it again and retry."); }),
   ]);
-  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData, caPem, useSessionCookies } });
+  if (isCancelled()) return;
+  const updates = new Channel<ExecutionUpdate>(onUpdate);
+  try {
+    return await invoke<HttpOutput>("send_http_execution", { ...identity, input: { ...input, fileData, caPem, useSessionCookies }, updates });
+  } finally {
+    updates.onmessage = () => {};
+  }
 }
+
+export const cancelHttp = (identity: ExecutionIdentity) => invoke<boolean>("cancel_http", identity);
 
 export const clearSessionCookies = (workspaceId: number) => invoke<void>("clear_session_cookies", { workspaceId });
 

@@ -1,4 +1,4 @@
-import { CopyPlus, Plus, X } from "lucide-react";
+import { CopyPlus, LoaderCircle, Plus, X } from "lucide-react";
 import { hasDraftEdits, type RequestTab } from "./useHttpSessions";
 
 export function RequestTabs({ tabs, active, disabled, canAdd, select, add, close }: {
@@ -13,6 +13,7 @@ export function RequestTabs({ tabs, active, disabled, canAdd, select, add, close
           <button type="button" aria-current={tab.id === active ? "page" : undefined} title={label}
             disabled={disabled} onClick={() => select(tab.id)}>
             <code>{tab.request.method || "HTTP"}</code><span>{label}</span>
+            {tab.sending && <LoaderCircle size={13} className="http-execution-spinner" role="img" aria-label={tab.execution?.state === "queued" ? "Request queued" : "Request active"} />}
             {hasDraftEdits(tab) && <i aria-label="Unsaved edits" className="online-dot" />}
           </button>
           <button type="button" className="icon-button" title="Close request tab" disabled={disabled}

@@ -18,9 +18,11 @@ pub(crate) use templates::validate_template;
 
 use std::{collections::BTreeMap, time::Duration};
 
+use crate::error::{AppError, ErrorCode, Failure, Stage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{OnceCell, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 use scripts::{Hook, HookOutput};
 
@@ -134,6 +136,8 @@ pub struct HttpOutput {
     pub variables: Variables,
     pub reports: Vec<ScriptReport>,
     pub error: Option<String>,
+    pub failure: Option<AppError>,
+    pub queue_ms: Option<u64>,
     pub analytics_warning: Option<&'static str>,
     pub phase: RequestPhase,
     #[serde(skip)]
@@ -177,7 +181,8 @@ impl Default for HttpEngine {
 
 impl HttpEngine {
     pub async fn run(&self, input: HttpInput) -> HttpOutput {
-        self.run_in_workspace(0, input).await
+        self.run_in_workspace(0, input, &CancellationToken::new())
+            .await
     }
 
     pub(crate) fn clear_session_cookies(&self, workspace_id: i64) {
@@ -188,6 +193,7 @@ impl HttpEngine {
         &self,
         workspace_id: i64,
         mut input: HttpInput,
+        cancellation: &CancellationToken,
     ) -> HttpOutput {
         let mut output = HttpOutput {
             variables: std::mem::take(&mut input.variables),
@@ -195,20 +201,32 @@ impl HttpEngine {
         };
         if let Err(error) = validate_variables(&output.variables) {
             output.variables.clear();
-            output.error = Some(error);
+            output.set_failure(Failure {
+                legacy: error,
+                error: AppError::new(
+                    ErrorCode::InvalidVariable,
+                    Stage::VariableResolution,
+                    "Check the session variables and their size limits.",
+                ),
+            });
             return output;
         }
         if let Err(error) = validate_environment(&input.environment_variables) {
-            output.error = Some(error);
+            output.set_failure(Failure {
+                legacy: error,
+                error: AppError::new(
+                    ErrorCode::InvalidVariable,
+                    Stage::VariableResolution,
+                    "Check the environment variables and their size limits.",
+                ),
+            });
             return output;
         }
-        let Ok(_slot) = self.slots.try_acquire() else {
-            output.error =
-                Some("Four requests are already running. Try again when one finishes.".into());
-            return output;
-        };
-        if let Err(error) = self.execute(input, workspace_id, &mut output).await {
-            output.error = Some(error);
+        if let Err(error) = self
+            .execute(input, workspace_id, &mut output, cancellation)
+            .await
+        {
+            output.set_failure(error);
         }
         output
     }
@@ -218,7 +236,8 @@ impl HttpEngine {
         input: HttpInput,
         workspace_id: i64,
         output: &mut HttpOutput,
-    ) -> Result<(), String> {
+        cancellation: &CancellationToken,
+    ) -> Result<(), Failure> {
         let HttpInput {
             request,
             before,
@@ -230,37 +249,81 @@ impl HttpEngine {
             ..
         } = input;
         if after.len() > scripts::MAX_SCRIPT {
-            return Err("Each script must be 64 KiB or smaller.".into());
+            return Err(Failure::local(
+                ErrorCode::RequestTooLarge,
+                Stage::Validation,
+                "Each script must be 64 KiB or smaller.",
+            ));
         }
         if !before.trim().is_empty() {
             output.phase = RequestPhase::BeforeScript;
         }
-        let request = run_before(request, before, &environment_variables, output).await?;
+        let request = run_before(
+            request,
+            before,
+            &environment_variables,
+            output,
+            cancellation,
+        )
+        .await?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::cancelled(Stage::PreRequestScript).into());
+        }
         output.phase = RequestPhase::Prepare;
         let effective = effective_variables(&environment_variables, &output.variables);
         let prepared = transport::prepare(&request, &effective)?;
         let client = if let Some(pem) = ca_pem {
             if prepared.url.scheme() != "https" {
-                return Err("A custom CA certificate requires an HTTPS request.".into());
+                return Err(Failure::local(
+                    ErrorCode::RequestValidationFailed,
+                    Stage::Validation,
+                    "A custom CA certificate requires an HTTPS request.",
+                ));
             }
             client_builder(prepared.http_version)
-                .tls_certs_merge(certificates::parse_bundle(&pem)?)
+                .tls_certs_merge(certificates::parse_bundle(&pem).map_err(|legacy| Failure {
+                    legacy,
+                    error: AppError::new(
+                        ErrorCode::TlsCertificateError,
+                        Stage::Validation,
+                        "Choose a valid PEM CA certificate bundle.",
+                    ),
+                })?)
                 .build()
-                .map_err(|_| "Could not load the CA certificates. Choose a valid PEM bundle.")?
+                .map_err(|_| {
+                    Failure::local(
+                        ErrorCode::TlsCertificateError,
+                        Stage::Validation,
+                        "Could not load the CA certificates. Choose a valid PEM bundle.",
+                    )
+                })?
         } else {
-            self.client_for(prepared.http_version).await?.clone()
+            self.client_for(prepared.http_version)
+                .await
+                .map_err(|_| {
+                    Failure::local(
+                        ErrorCode::UnknownError,
+                        Stage::Transport,
+                        "Could not initialize the HTTP transport.",
+                    )
+                })?
+                .clone()
         };
         output.phase = RequestPhase::Exchange;
-        output.response = Some(
-            transport::send(
-                &client,
-                prepared,
-                file_data,
-                use_session_cookies.then_some((&self.cookies, workspace_id)),
-                &mut output.attempt,
-            )
-            .await?,
-        );
+        output.response = Some(tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(AppError::cancelled(Stage::Transport).into()),
+            result = transport::send(
+            &client,
+            prepared,
+            file_data,
+            use_session_cookies.then_some((&self.cookies, workspace_id)),
+            &mut output.attempt,
+            ) => result?,
+        });
+        if cancellation.is_cancelled() {
+            return Err(AppError::cancelled(Stage::Transport).into());
+        }
         if !after.trim().is_empty() {
             output.phase = RequestPhase::AfterScript;
             let result = scripts::run(
@@ -270,6 +333,7 @@ impl HttpEngine {
                 &output.variables,
                 &environment_variables,
                 output.response.as_ref(),
+                cancellation,
             )
             .await?;
             output.apply_hook(Hook::After, result)?;
@@ -313,8 +377,10 @@ impl HttpEngine {
             input.before,
             &input.environment_variables,
             &mut output,
+            &CancellationToken::new(),
         )
-        .await?;
+        .await
+        .map_err(|failure| failure.legacy)?;
         if matches!(
             request.authorization,
             Authorization::OAuth1 { .. }
@@ -327,7 +393,8 @@ impl HttpEngine {
             return Err("This authorization mode runs on Send. Code snippets are unavailable for this request.".into());
         }
         let effective = effective_variables(&input.environment_variables, &output.variables);
-        let prepared = transport::prepare(&request, &effective)?;
+        let prepared =
+            transport::prepare(&request, &effective).map_err(|failure| failure.legacy)?;
         snippets::render(&prepared, format)
     }
 }
@@ -349,10 +416,22 @@ async fn run_before(
     before: String,
     environment: &Variables,
     output: &mut HttpOutput,
-) -> Result<RequestDraft, String> {
-    transport::check_draft_size(&request)?;
+    cancellation: &CancellationToken,
+) -> Result<RequestDraft, Failure> {
+    transport::check_draft_size(&request).map_err(|legacy| Failure {
+        legacy,
+        error: AppError::new(
+            ErrorCode::RequestTooLarge,
+            Stage::Validation,
+            "The request exceeds a field or body size limit.",
+        ),
+    })?;
     if before.len() > scripts::MAX_SCRIPT {
-        return Err("Each script must be 64 KiB or smaller.".into());
+        return Err(Failure::local(
+            ErrorCode::RequestTooLarge,
+            Stage::Validation,
+            "Each script must be 64 KiB or smaller.",
+        ));
     }
     if before.trim().is_empty() {
         return Ok(request);
@@ -364,28 +443,40 @@ async fn run_before(
         &output.variables,
         environment,
         None,
+        cancellation,
     )
     .await?;
     output
         .apply_hook(Hook::Before, result)?
-        .ok_or_else(|| "Pre-request script returned an invalid request.".into())
+        .ok_or_else(|| Hook::Before.failure("Pre-request script returned an invalid request."))
 }
 
 impl HttpOutput {
+    pub(crate) fn from_error(error: AppError) -> Self {
+        let mut output = Self::default();
+        output.set_failure(error.into());
+        output
+    }
+
+    fn set_failure(&mut self, failure: Failure) {
+        self.error = Some(failure.legacy);
+        self.failure = Some(failure.error);
+    }
     fn apply_hook(
         &mut self,
         hook: Hook,
         result: HookOutput,
-    ) -> Result<Option<RequestDraft>, String> {
+    ) -> Result<Option<RequestDraft>, Failure> {
         self.reports.push(ScriptReport {
             stage: hook.label(),
             logs: result.logs,
             tests: result.tests,
         });
         if let Some(error) = result.error {
-            return Err(format!("{}: {error}", hook.label()));
+            return Err(hook.runtime_failure(error));
         }
-        validate_variables(&result.variables)?;
+        validate_variables(&result.variables)
+            .map_err(|_| hook.failure("The script produced invalid session variables."))?;
         self.variables = result.variables;
         Ok(result.request)
     }

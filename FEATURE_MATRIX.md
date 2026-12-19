@@ -1,100 +1,60 @@
 # Feature matrix
 
-Reference: [Postman Learning Center](https://learning.postman.com/docs/getting-started/overview/), including [variables](https://learning.postman.com/docs/use/send-requests/variables/), [auth types](https://learning.postman.com/docs/use/send-requests/authorization/authorization-types/), [script APIs](https://learning.postman.com/docs/tests-and-scripts/write-scripts/postman-sandbox-reference/overview/), [collection runs](https://learning.postman.com/docs/tests-and-scripts/running-collections/intro-to-collection-runs/intro-to-collection-runs-overview/), and [data exchange](https://learning.postman.com/docs/getting-started/importing-and-exporting/importing-and-exporting-overview/). This inventory maps publicly documented workflows to independent local implementations.
+Status records the strongest available verification. `PLANNED` means no production implementation; `IN_PROGRESS` means partial implementation; `IMPLEMENTED` means production code exists without recorded independent verification; `TESTED` means relevant automated checks passed; `VERIFIED_OFFLINE` means the standalone workflow passed with loopback only; `RELEASED` requires public release evidence and does not replace verification evidence. No public release is recorded in this table.
 
-Statuses: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `VERIFIED_OFFLINE`. A group moves forward only when every capability named in the row meets that status. Each check below is intended to run without public network access; protocol and OAuth checks may use loopback fixtures.
+| Capability | Status | Implementation, evidence, or limit |
+| --- | --- | --- |
+| Offline desktop startup and restart | VERIFIED_OFFLINE | `scripts/offline-linux.sh`: embedded assets, fresh data, loopback-only namespace |
+| Workspace create, rename, select, delete | VERIFIED_OFFLINE | `storage/workspaces.rs`; desktop acceptance checks workspace lifecycle |
+| Workspace and selection persistence | VERIFIED_OFFLINE | `tests/workspaces.rs`; desktop relaunch and SQLite integrity |
+| Appearance and shortcut preferences | VERIFIED_OFFLINE | Settings, SQLite theme, and browser-local layout preferences; both palettes in desktop acceptance |
+| Offline guide and command palette | VERIFIED_OFFLINE | Bundled guide search, command palette, and navigation in desktop acceptance |
+| Nested collection folders | VERIFIED_OFFLINE | `storage/collections.rs`; create and nest folders in desktop acceptance |
+| Rename folders | PLANNED | Collection names can be changed; folders do not have a rename action |
+| Delete folders | PLANNED | No folder deletion action |
+| Move saved requests | VERIFIED_OFFLINE | Move dialog and drag-and-drop scope checks in desktop acceptance |
+| Reorder saved requests | PLANNED | Moving across locations does not define an ordering |
+| Reorder folders | PLANNED | No user-defined folder ordering |
+| Collection descriptions | VERIFIED_OFFLINE | SQLite-backed Markdown text and Overview; desktop acceptance |
+| Collection import/export | VERIFIED_OFFLINE | Native v1/v2 JSON; see `docs/collection-v*.schema.json` and `tests/collections.rs` |
+| Postman v2.1, OpenAPI, cURL, HAR interchange | PLANNED | No import compatibility layer for these formats |
+| Environment switching, sharing, and import | VERIFIED_OFFLINE | Session-only environments; desktop acceptance and frontend variable tests |
+| Workspace session variables and dynamic values | VERIFIED_OFFLINE | Templates, scripted variables, and environment precedence in loopback acceptance |
+| Persistent or global/collection variables | PLANNED | In-memory session and environment scopes are available |
+| Capture response text as session variable | VERIFIED_OFFLINE | Response selection and reuse in desktop acceptance |
+| History | VERIFIED_OFFLINE | Memory-only lookup with method, label, outcome, and timing; no bodies or raw URLs |
+| Request tabs and duplication | VERIFIED_OFFLINE | Tab shortcuts and duplication in desktop acceptance |
+| Draft restoration | VERIFIED_OFFLINE | Saved tabs reopen; opted-in unsaved draft restoration covered on relaunch |
+| HTTP methods, URL, query, headers, and path fields | VERIFIED_OFFLINE | Reqwest and loopback tests; including method coverage, disabled headers, and encoding |
+| Basic, Bearer, API Key, and Digest Auth | VERIFIED_OFFLINE | Local authorization and challenge fixtures |
+| OAuth 1.0 and OAuth 2.0 Client Credentials | VERIFIED_OFFLINE | Local signing and token exchange fixtures; no interactive OAuth flows |
+| Hawk, AWS SigV4, EdgeGrid, and Atlassian ASAP | VERIFIED_OFFLINE | Local fixture workflow; limitations in README |
+| NTLM, client certificates, and OS credential vault | PLANNED | The guide can identify NTLM challenges; no NTLM exchange or mTLS |
+| TLS verification and custom CA | VERIFIED_OFFLINE | Custom CA, untrusted certificate, and hostname acceptance checks |
+| Workspace session cookies | VERIFIED_OFFLINE | Opt-in memory-only exact-origin reuse; clearing and expiry covered |
+| Response cookie inspection | VERIFIED_OFFLINE | Set-Cookie viewer; no per-cookie editing |
+| Individual cookie editing | PLANNED | Whole workspace can clear its session jar |
+| JSON, text, XML, HTML, JavaScript and URL-encoded bodies | TESTED | Transport and HTTP fixture coverage; HTML and JavaScript are sent as data |
+| Binary test file requests | VERIFIED_OFFLINE | Raw bytes up to 1 MiB; fixture compares Send and snippet replay |
+| Streaming file and multipart uploads | PLANNED | Existing binary test file is buffered and bounded |
+| Request cancellation | VERIFIED_OFFLINE | Loopback desktop check covers queueing, Escape, safe tab closing, and isolation; Rust checks response streaming |
+| Bounded concurrency | VERIFIED_OFFLINE | Loopback desktop check covers increasing the limit while requests are queued; Rust checks FIFO, capacity, and reducing the limit |
+| Concurrency preference persistence | VERIFIED_OFFLINE | SQLite reopen test in `src-tauri/tests/workspaces.rs` and desktop Settings check after relaunch |
+| HTTP timeout and structured failures | TESTED | Local timeout, invalid input and truncated connection fixtures; typed failures keep HTTP status distinct |
+| Bounded response previews | VERIFIED_OFFLINE | 512 KiB text / 4 KiB binary view in transport; response tools checks |
+| Response downloads | VERIFIED_OFFLINE | Complete text responses; truncated and binary previews cannot be downloaded |
+| Saved response examples | VERIFIED_OFFLINE | Per-request SQLite examples; explicitly saved excerpts can contain response data |
+| JSON tree inspection | VERIFIED_OFFLINE | Expand, collapse, and copy JSON values or paths |
+| JSON table inspection | VERIFIED_OFFLINE | Structured JSON table with bounds; no scriptable visualizer |
+| Request diagnostics | TESTED | HTTP timings, error stages and sanitized technical details; `RequestDiagnostics.tsx` |
+| cURL, Python, and Node.js code generation | VERIFIED_OFFLINE | All three snippets replayed against loopback; some authorization modes cannot be rendered |
+| JavaScript request and response hooks | VERIFIED_OFFLINE | Bounded QuickJS runtime, variables, console and tests; no host filesystem or network APIs |
+| Script IntelliSense | VERIFIED_OFFLINE | Runtime metadata and TypeScript worker; completion and keyboard smoke checks |
+| Collection runners, iteration data, and reports | PLANNED | Individual request assertions are available |
+| Local API and service discovery | VERIFIED_OFFLINE | Opt-in authenticated loopback API for metadata and catalog reads |
+| Local analytics and metadata | VERIFIED_OFFLINE | Opt-in local aggregates; cancellation excluded; no export of raw request content |
+| GraphQL, WebSocket, SSE, gRPC, and MQTT editors | PLANNED | Current workspace is for HTTP requests |
+| Backup, workspace exchange and collaboration | PLANNED | Native collection/environment exchange exists; no sync |
+| Multi-platform packaging and hosted checks | IN_PROGRESS | Workflows configured; published installers and target-OS acceptance require evidence |
 
-| Phase / capabilities | UI contract | Rust behavior and storage | Automated offline acceptance | Status |
-| --- | --- | --- | --- | --- |
-| 1 · Desktop and startup; no account, cloud, subscription, verification, activation or telemetry | Bundled shell and local indicator | Tauri loads embedded assets and opens local SQLite; no bootstrap endpoints | Isolated launch with a new data directory and restart | VERIFIED_OFFLINE |
-| 1 · SQLite initialization, migrations and integrity | Show database path and startup errors; offer retry | Version schema; WAL, foreign keys, durable transactions and safe failure | Fresh open, reopen, check integrity and enforce constraints | VERIFIED_OFFLINE |
-| 1 · Workspace management and selection | Workspace switcher and manager with create, rename, delete | Transactional lifecycle; persist active ID; preserve one workspace | Create, duplicate rejection, switch, rename, delete, restart | VERIFIED_OFFLINE |
-| 1 · Shell and preferences | Compact sidebar, command palette, and Black Crimson and White Crimson themes | Store theme in local SQLite and display preferences locally | Toggle sidebar and navigate by keyboard; switch themes and verify theme on relaunch | VERIFIED_OFFLINE |
-| 1 · Local guide, examples, search | Bundled guide and text filter | Ship static content in application assets | Search and open guide on isolated launch | VERIFIED_OFFLINE |
-| 2 · Standard and custom HTTP methods; URL, query and headers | Method/URL bar and field editors | Validate and send the request with Reqwest | Check standard and custom methods and encoded fields over loopback | TESTED |
-| 2 · Suggested header names and per-row toggles | Suggestions and checkboxes in Headers | Save toggle state and omit disabled rows from Send and cURL | Toggle a header off and verify its absence in both requests | VERIFIED_OFFLINE |
-| 2 · cURL, Python and Node.js code generation | Code tab with format selector, preview and copy | Render the prepared request locally; use a runtime file path for binary bodies | Replay all three formats against the loopback fixture and compare text, repeated headers and binary bytes | VERIFIED_OFFLINE |
-| 2 · URL templates with workspace session variables | URL bar and Variables tab | Resolve tokens before sending, including in path segments | Read a value from one desktop request and use it in the next URL with only loopback available | VERIFIED_OFFLINE |
-| 2 · Dedicated path parameter editor and HTTP URL shorthand | Path tab and host or full URL input | Resolve and persist named path parameters; encode each as one segment | Send a reserved character in a path value and repeat after reopening | VERIFIED_OFFLINE |
-| 2 · Session cookie reuse | Opt-in request setting and clear workspace action | Store cookies in memory, scoped by workspace and exact origin | Verify reuse and clearing over loopback; check scope and expiry in Rust | VERIFIED_OFFLINE |
-| 2 · Manual cookie management | Cookie editor for individual entries | List, edit and delete entries within their origin | Check edits and removals over loopback | NOT_STARTED |
-| 2 · None, JSON, raw text, XML, HTML, JavaScript, URL-encoded text and custom content type | Body format and text editor | Apply default media type when absent and validate JSON when selected | Compare exact body and media type for every format | IMPLEMENTED |
-| 2 · Binary test file bodies up to 1 MiB | Binary file format and local file picker | Send raw bytes with a default content type; keep the file out of saved requests | Compare bytes from Send and cURL replay over loopback | VERIFIED_OFFLINE |
-| 2 · Structured URL-encoded fields and multipart form data | Fields and file picker | Stream user-selected files with bounds; encode forms | Fixture inspects parts, sizes, duplicates and canceled upload | NOT_STARTED |
-| 2 · Request timeout and verified TLS | Timeout field; TLS verification on by default | Apply request deadline and use Rustls; do not follow redirects or use an ambient proxy | Slow endpoint, trusted TLS and untrusted TLS fixtures | IMPLEMENTED |
-| 2 · Per-request HTTP version | Request Settings and response version badge | Default to automatic negotiation or restrict to HTTP/1.1; save the setting and include it in cURL | Reopen a saved HTTP/1.1 request and verify Send and cURL over loopback | VERIFIED_OFFLINE |
-| 2 · Configurable redirects, proxy, and explicit insecure TLS option | Per-request transport settings | Apply scoped policy; strip credentials on cross-origin redirects | Redirect, invalid certificate and local proxy fixtures | NOT_STARTED |
-| 2 · Network cancellation, request size and concurrent/long requests | Cancel and inspect progress | Async Tokio operations, cancel token and configurable semaphore | Cancel in flight without stalling parallel requests | NOT_STARTED |
-| 2 · Response status, header list, elapsed time and bounded body preview | Response metadata and Body/Headers tabs | Measure elapsed time; return a text or hex preview and indicate truncation | Check local response metadata and preview limits | TESTED |
-| 2 · Response cookie inspection | Read-only Cookies tab | Show each Set-Cookie response header separately | Verify duplicate names, attributes, and default behavior over loopback | VERIFIED_OFFLINE |
-| 2 · Request diagnostics | Diagnostics tab with status guidance, failure stage, HTTP version and timings | Report elapsed time to headers and through the bounded body preview | Check timings and an invalid URL over loopback | VERIFIED_OFFLINE |
-| 2 · Detailed network timing and complete response size | Extended response metadata | Measure DNS, connection and TLS timings and total response bytes | Check phase times and byte counts | NOT_STARTED |
-| 2 · JSON formatting and raw text view | Formatted and raw views | Format complete JSON previews as text | JSON and plain text responses from local fixtures | IMPLEMENTED |
-| 2 · JSON highlighting/tree and XML formatting | Collapsible tree and editor | Parse bounded response data into navigable nodes | Valid and invalid payloads, large nested JSON | NOT_STARTED |
-| 2 · HTML rendering, image preview, binary and downloads | Isolated preview and Save dialog | Inert HTML preview, MIME checks, stream file save to chosen destination | Verify no subresource load; compare binary output | NOT_STARTED |
-| 2 · Search the response preview | Find in body with match count and navigation | Search the displayed preview for literal text, ignoring case | Verify punctuation, case, and match navigation over loopback | VERIFIED_OFFLINE |
-| 2 · JSON response visualization | Visualize tab with a bounded table and array selector | Render complete JSON as text cells | Verify columns and literal markup over loopback | VERIFIED_OFFLINE |
-| 2 · Saved response examples | Examples tab on saved requests | Store reviewed status and body text in workspace SQLite | Verify capture, reopening, deletion, and workspace isolation | VERIFIED_OFFLINE |
-| 2 · Copy, save and large response browsing | Copy action, Save dialog and paged preview | Stream file and index or page preview; cap IPC payloads | Search beyond first page, verify clipboard and file | NOT_STARTED |
-| 2 · No Auth, Basic and Bearer | Authorization tab and masked session variable entry | Save variable names; resolve values when preparing Send or code snippets | Check Basic and Bearer headers; send Bearer auth to an HTTPS fixture | VERIFIED_OFFLINE |
-| 2 · API key authorization | Key name, session variable and location fields | Resolve the value when preparing Send or code snippets | Check header and query placement, duplicate fields, and saved settings offline | VERIFIED_OFFLINE |
-| 3 · Flat collections and named saved HTTP requests | Create and rename collections in the sidebar view; choose a destination when saving a request | Scope collections and request templates by workspace; preserve requests on rename | Create and rename a collection; save, update and reopen a request after relaunch | VERIFIED_OFFLINE |
-| 3 · Collection overview and description | Overview with saved request count and editable notes | Persist descriptions within the owning workspace | Save notes on desktop and verify persistence and workspace isolation in Rust | VERIFIED_OFFLINE |
-| 3 · Local collection snapshots | Prepare JSON in Overview; preview request names before import | Validate and atomically import versioned JSON into a separate collection | Round trip templates and descriptions, reject invalid data, and verify the desktop import flow | VERIFIED_OFFLINE |
-| 3 · Collection request moves and filtering | Filter by collection name, request name or method; drag to another collection or choose a destination | Move the existing workspace request without changing its identity | Move a saved request with a drop and move it back through the dialog | VERIFIED_OFFLINE |
-| 3 · Nested folders and reorder actions | Collection tree and request context actions | Workspace-scoped tree and stable ordering | Edit at depth, reorder and reload; reject cycles and cross-workspace moves | NOT_STARTED |
-| 3 · Inheritance, collection auth and request descriptions | Explain effective config and edit overrides | Resolve inherited auth by ancestor; persist descriptions | Verify overrides and reload | NOT_STARTED |
-| 3 · Switchable workspace session environments | Environment selector, masked variable editor and override indicators | Resolve environment values beneath session variables in Send, scripts and code previews | Switch targets, remove an override, and verify preview isolation over loopback | VERIFIED_OFFLINE |
-| 3 · Rename, duplicate and toggle environment variables | Name dialogs and per-variable checkboxes | Preserve selection on rename, copy values and toggle settings, and exclude disabled values from resolution | Rename, duplicate, verify a missing value while off and send using the restored value in the copy | VERIFIED_OFFLINE |
-| 3 · Request variable inspector | Expand Variables used in this request to see fields and sources | Identify missing and empty references without exposing values | Verify precedence in frontend tests and inspect an environment reference on desktop | VERIFIED_OFFLINE |
-| 3 · Selective session environment sharing | Select variables to include and review pasted JSON before import | Exchange selected values in mardChapar JSON; create a separate session environment | Exclude an unchecked value, import the JSON, and send using the imported value over loopback | VERIFIED_OFFLINE |
-| 3 · Persistent environments and additional variable scopes | Scope editors for globals, collections, folders and requests | Persist scoped values and extend precedence | Check persistence, precedence and workspace isolation | NOT_STARTED |
-| 3 · Dynamic request variables | Use `{{$guid}}`, `{{$timestamp}}`, and `{{$isoTimestamp}}` in request fields | Generate one value per token for each send or snippet | Verify repeated tokens, fresh UUIDs, and UTC timestamps over loopback | VERIFIED_OFFLINE |
-| 3 · Capture response text as a variable | Save selected response text under a session variable name | Reuse captured text through existing request interpolation | Capture and reuse the value in the desktop loopback test | VERIFIED_OFFLINE |
-| 3 · Initial, current, and secret values | Effective value inspector and masked input | Vault-backed secrets | Exercise vault reset and value visibility | NOT_STARTED |
-| 3 · History capture and retention | History view and capture preferences | Store method/URL/headers/body by policy, response/status/headers/body by policy, duration/time/environment | Verify redaction and bounded retention by workspace | NOT_STARTED |
-| 3 · History search/filter/reopen/clear/save/export | History filter and actions | Query indexed metadata; reconstruct requests and serialize export | Search, reopen, save, export and clear without affecting another workspace | NOT_STARTED |
-| 3 · Postman Collection v2.1, environment JSON and variable exchange | Import preview and export dialogs | Map folders, auth, vars, scripts and request data; warn on unsupported fields | Round trip fixtures, no silent field loss, reject malformed inputs | NOT_STARTED |
-| 3 · Session request tabs and split workbench | Tab strip, request duplication, keyboard switching and resizable response split | Isolate each draft and response while sharing workspace variables | Duplicate, switch with the keyboard, inspect a response and resize the split | VERIFIED_OFFLINE |
-| 3 · Session request history | Filter and clear recent attempts by workspace | Keep 100 results in memory without URLs or payloads | Send locally and view status in History through the command palette | VERIFIED_OFFLINE |
-| 3 · Persistent request tabs and tab ordering | Tab restoration and ordering controls | Restore workspace tabs and stable order | Reorder, restart and verify the restored state | NOT_STARTED |
-| 4 · Interactive pre-request and post-response JavaScript; `mc.setvariable`, `mc.getvariable`, `mc.request`, `mc.response` and test results | Script tabs, Variables tab, Tests & logs | Edit outgoing requests, inspect responses and return workspace session variables | Edit and send a local request, pass assertions and reuse a response value for another send with only loopback available | VERIFIED_OFFLINE |
-| 4 · Saved request hooks and status 200 test snippet | Post-response editor snippet and Tests & logs | Persist both hook sources and execute them when the reopened request is sent | Insert a status check, save it and observe it passing again after relaunch | VERIFIED_OFFLINE |
-| 4 · Collection/folder script inheritance and debugging | Source errors and debugger | Execute saved scripts in deterministic scope order | Verify ordering, error locations and console redaction | NOT_STARTED |
-| 4 · Postman API: sendRequest, environment, collectionVariables, globals, variables, request, response | Script API guide and permission UI | Map controlled PM functions to scope state and transport mutations | Local endpoint, scope writes, permission denial and response access | NOT_STARTED |
-| 4 · CPU, memory and stack limits; no direct filesystem, network or shell | Script error display | Run bounded QuickJS contexts on blocking worker threads without host I/O bindings | Interrupt runaway and memory pressure scripts and reject host access | TESTED |
-| 4 · Script process isolation and granular permissions | Permission UI | Separate worker process and explicit per-capability policy | Verify process-level failure containment and permission denial | NOT_STARTED |
-| 4 · pm.test, pm.expect, Chai subset and assertions for status, headers, JSON, schema, time | Test authoring and per-request results | Normalize built-in and script assertions into report records | Passing/failing assertions including schema and timing | NOT_STARTED |
-| 4 · Collection and environment execution, sequential and concurrent runners | Runner settings and progress | Reuse request executor, bound concurrency and isolate iteration scope | Check sequence and concurrency cap | NOT_STARTED |
-| 4 · Iterations, CSV/JSON data, retry, stop-on-failure | Data picker, retry and stop controls | Stream/validate case data; schedule known retry and failure policies | Match iterations, CSV quoting and retry/stop outcomes | NOT_STARTED |
-| 4 · Reports, pass/fail statistics and execution history | Test results and report browser | Persist structured suite and request outcomes | Verify counts and reopen previous report | NOT_STARTED |
-| 5 · GraphQL query, variables, headers, schema import, history and explorer | GraphQL editor and docs explorer | Use HTTP executor; parse local schema; store query history | Local schema and GraphQL service with variables | NOT_STARTED |
-| 5 · WebSocket connect, send/receive, history, reconnect and ping/pong | Connection toolbar and message stream | Async socket and bounded message log; workspace-owned config | Echo server, ping and deliberate disconnect | NOT_STARTED |
-| 5 · SSE | Stream viewer, stop and reconnect controls | Parse events, IDs and retry fields; bound buffers | Loopback stream with multiline events and reconnect | NOT_STARTED |
-| 5 · gRPC proto import, discovery, unary and streaming inspection | Method navigator and message editor | Resolve local proto graph, execute and inspect typed RPC frames | Local unary and streaming service, invalid proto cases | NOT_STARTED |
-| 5 · MQTT where feasible | Broker session and publish/subscribe UI | Broker connection, QoS and bounded message history | Local broker topic and reconnect checks | NOT_STARTED |
-| 5 · GraphQL schema and proto exchange | Local file import/export | Validate limits, restrict proto import roots, preserve sources | Round trip and deny traversal | NOT_STARTED |
-| 6 · OAuth 2.0 client credentials | Token URL, optional scope and credentials in a header or body | Fetch a Bearer token on each Send without saving it | Exchange credentials and use the returned token against a loopback provider | VERIFIED_OFFLINE |
-| 6 · OAuth 2.0 authorization code/PKCE, legacy password, refresh and storage | Grant settings, consent flow and token state | Validate callback state, vault tokens and coordinate refresh | Loopback identity provider and refresh races | NOT_STARTED |
-| 6 · Digest authorization | Username and password session variable fields, cURL preview | Answer a supported server challenge once within the request timeout | Verify an authenticated POST and cURL replay; check challenge selection and retry limits | VERIFIED_OFFLINE |
-| 6 · OAuth 1.0 HMAC-SHA1 signing | Consumer and token credential variable fields | Sign each request using existing credentials | Verify a signature vector and a signed loopback request | VERIFIED_OFFLINE |
-| 6 · Hawk authentication | ID and key variables, optional payload hash | Generate a fresh SHA-256 signature for each send | Verify the request signature and payload hash over loopback | VERIFIED_OFFLINE |
-| 6 · AWS Signature Version 4 | Access key, secret key, optional session token, region and service | Sign the headers and body using the AWS signer | Verify an S3 signature with temporary credentials and an encoded request path over loopback | VERIFIED_OFFLINE |
-| 6 · Akamai EdgeGrid | Access token, client token and client secret variables | Sign each request with EdgeGrid HMAC-SHA256 | Verify a POST signature with body and encoded query over loopback | VERIFIED_OFFLINE |
-| 6 · Atlassian ASAP | RSA key variable, issuer, audience, key ID and optional subject | Generate a fresh RS256 Bearer token | Verify the signature and claims over loopback | VERIFIED_OFFLINE |
-| 6 · NTLM if feasible, custom auth | Typed auth configuration and diagnostics | Sign/challenge in Rust, vault credentials; define supported variants and extension boundaries | Known signature vectors and local challenge servers | NOT_STARTED |
-| 6 · Private CA certificates | Request Settings PEM picker | Add trust for a single draft without disabling hostname verification | Reject an untrusted or wrong-host certificate and verify the selected CA enables the intended request | VERIFIED_OFFLINE |
-| 6 · Client certificates | Certificate and key picker with host rules | Validate and scope client identities | Local mTLS fixture | NOT_STARTED |
-| 6 · OpenAPI 3.x, Swagger 2.0, cURL and HAR import/export | Import compatibility report and format choices | Parse formats as data, resolve local refs, preserve source fields and map supported subset | Corpus round trip, ref traversal and malformed input rejection | NOT_STARTED |
-| 6 · Local programmatic access to workspace, collection, and request metadata | Settings controls and bundled guide | Opt-in authenticated JSON over loopback, with scoped paginated reads | List resources through HTTP without internet and invalidate the key on stop | VERIFIED_OFFLINE |
-| 6 · Local service discovery from saved collections | Settings and offline guide | Authenticated collection catalog with name search, filters, and cursor pagination | Search catalog entries and compare their counts with saved requests over loopback | VERIFIED_OFFLINE |
-| 6 · Local request analytics | Analytics dashboard with recording, range and clear controls | Optional daily aggregates and authenticated analytics reports | Send a local request and verify analytics in the desktop and Local API | VERIFIED_OFFLINE |
-| 6 · Analytics metadata | Offline guide and Local API reference | Authenticated catalog of local metrics, filters, and response schemas | Compare discovered schemas with live analytics responses over loopback | VERIFIED_OFFLINE |
-| 6 · Saved/imported API docs, specs and offline search | API docs library, search and read-only explorer | Render inert sanitized content; index content by workspace | Search and open stored API docs offline | NOT_STARTED |
-| 6 · Workspace export/import, shareable archives, backup/restore and Git-friendly exports | Export/backup dialogs, restore preview and conflict handling | Version formats, consistent snapshots, bounds/path checks, token omission | Restore populated workspace and test malicious paths/rollback | NOT_STARTED |
-| 6 · Global search, local files, console, network diagnostics and errors | Search palette, file view, console tabs and problem panel | Index scoped items, mediate paths, redact diagnostic events | Search scoped data; verify no secrets or unauthorized file access | NOT_STARTED |
-| 6 · Large collections, JSON payloads, uploads, downloads and many open tabs | Virtualized lists and bounded previews | Stream files and responses, cap memory and concurrency | Run workload benchmarks offline | NOT_STARTED |
-| 7 · Security audit, crash and migration testing, packaging for Linux/Windows/macOS where feasible | OS installer and recovery flow | Review boundaries and ship system-specific bundles | Install and execute end-to-end offline scenario on supported OSs | NOT_STARTED |
-| Future · Optional self-hosted collaboration | Explicit opt-in per workspace | Independent local state; sync failure never blocks features | Remove endpoint and re-run local acceptance | NOT_STARTED |
-
-Offline evidence is from the standalone Linux debug build, using a fresh data directory and only a loopback network interface. The desktop smoke test covers startup, workspace operations, both JavaScript hooks, variable reuse, and the quick start flow: send, save to a collection, add a test, and reopen and rerun it after restarting. Installer runs, other OSs, upgrades of previously released schemas, and forced shutdown scenarios are Phase 7 acceptance work.
+Implementation paths are relative to the repository; Rust integration tests are in `src-tauri/tests`. Desktop verification uses `scripts/offline_desktop.py` under Bubblewrap and is independent of installer verification.

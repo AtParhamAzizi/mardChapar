@@ -3,9 +3,14 @@ use std::{borrow::Cow, collections::BTreeMap};
 use reqwest::Url;
 
 use super::{Field, RequestDraft, Variables, transport::resolve};
+use crate::error::{ErrorCode, Failure, Stage};
 
 pub(super) const MAX_URL: usize = 16 * 1024;
 const INVALID_URL: &str = "Enter a host or an HTTP or HTTPS URL.";
+
+fn invalid_url(message: &'static str) -> Failure {
+    Failure::local(ErrorCode::InvalidUrl, Stage::Validation, message)
+}
 
 fn explicit_scheme(value: &str) -> Option<(&str, &str)> {
     value
@@ -57,11 +62,13 @@ fn parse(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-pub(super) fn prepare(draft: &RequestDraft, variables: &Variables) -> Result<Url, String> {
+pub(super) fn prepare(draft: &RequestDraft, variables: &Variables) -> Result<Url, Failure> {
     let resolved = resolve(draft.url.trim(), variables, MAX_URL)?;
-    let mut url = parse(resolved.trim())?;
+    let mut url = parse(resolved.trim()).map_err(|_| invalid_url(INVALID_URL))?;
     if !url.username().is_empty() || url.password().is_some() {
-        return Err("Use an Authorization header instead of credentials in the URL.".into());
+        return Err(invalid_url(
+            "Use an Authorization header instead of credentials in the URL.",
+        ));
     }
     url.set_fragment(None);
     apply_path_parameters(&mut url, &draft.path, variables)?;
@@ -74,12 +81,20 @@ pub(super) fn prepare(draft: &RequestDraft, variables: &Variables) -> Result<Url
         let value = resolve(&field.value, variables, MAX_URL)?;
         query_bytes += name.len() + value.len();
         if query_bytes > MAX_URL {
-            return Err("Resolved query parameters exceed 16 KiB.".into());
+            return Err(Failure::local(
+                ErrorCode::RequestTooLarge,
+                Stage::Validation,
+                "Resolved query parameters exceed 16 KiB.",
+            ));
         }
         url.query_pairs_mut().append_pair(&name, &value);
     }
     if url.as_str().len() > MAX_URL {
-        return Err("The encoded URL exceeds 16 KiB.".into());
+        return Err(Failure::local(
+            ErrorCode::RequestTooLarge,
+            Stage::Validation,
+            "The encoded URL exceeds 16 KiB.",
+        ));
     }
     Ok(url)
 }
@@ -96,7 +111,7 @@ fn apply_path_parameters(
     url: &mut Url,
     fields: &[Field],
     variables: &Variables,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let mut values = BTreeMap::new();
     for field in fields {
         let name = field.name.trim();
@@ -104,13 +119,12 @@ fn apply_path_parameters(
             continue;
         }
         if !is_name(name) {
-            return Err(
-                "Path parameter names use 1 to 128 letters, digits, underscores, or hyphens."
-                    .into(),
-            );
+            return Err(invalid_url(
+                "Path parameter names use 1 to 128 letters, digits, underscores, or hyphens.",
+            ));
         }
         if values.insert(name, field.value.as_str()).is_some() {
-            return Err(format!("Path parameter is listed more than once: {name}"));
+            return Err(invalid_url("A path parameter is listed more than once."));
         }
     }
 
@@ -123,10 +137,10 @@ fn apply_path_parameters(
         if let Some(name) = segment.strip_prefix(':').filter(|name| is_name(name)) {
             let value = values
                 .get(name)
-                .ok_or_else(|| format!("Set a value for path parameter: {name}"))?;
+                .ok_or_else(|| invalid_url("Set a value for each path parameter."))?;
             let value = resolve(value, variables, MAX_URL)?;
             if matches!(value.as_str(), "" | "." | "..") {
-                return Err(format!("Path parameter {name} cannot be empty, . or ..."));
+                return Err(invalid_url("A path parameter cannot be empty, . or ..."));
             }
             encode_segment(&mut path, &value);
             replaced = true;
@@ -134,7 +148,11 @@ fn apply_path_parameters(
             path.push_str(segment);
         }
         if path.len() > MAX_URL {
-            return Err("The encoded URL exceeds 16 KiB.".into());
+            return Err(Failure::local(
+                ErrorCode::RequestTooLarge,
+                Stage::Validation,
+                "The encoded URL exceeds 16 KiB.",
+            ));
         }
     }
     if replaced {

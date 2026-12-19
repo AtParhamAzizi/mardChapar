@@ -1,19 +1,30 @@
 # Roadmap
 
-Deliver and test one vertical slice at a time. See [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the capability inventory and verification status.
+See [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for individual capabilities and verification evidence.
 
-| Phase | Build order | Exit evidence |
-| --- | --- | --- |
-| 1. Foundation | Inspect and inventory → embed desktop UI → migrate SQLite → build workspace lifecycle and shell → bundle local help and preferences | Built application launches with fresh data in an isolated network namespace; workspace operations and persistence survive relaunch. |
-| 2. HTTP | Typed requests → transport, limits and cancellation → request editor → response inspector → basic auth, cookies and authentic local server fixtures | Exercise methods, headers, bodies, failures, and cancellation against loopback fixtures; check bounded response memory. |
-| 3. Collections and environments | Add workspace scoped collections, folders, variables and request persistence → history → Postman v2.1 and environment exchange | Round trip fixtures preserve fields or report losses; workspace separation, interpolation, and reopen work offline. |
-| 4. Scripting and testing | Isolated worker → compatibility APIs → assertion reporting → sequential runner → bounded concurrency, iteration data and reports | Run scripts against local endpoints with denied host access by default; verify limits, results, and offline runner persistence. |
-| 5. Protocols | GraphQL → WebSocket and SSE → gRPC unary and streaming → assess MQTT | Each supported protocol runs against a local fixture with its own editor and inspector. |
-| 6. Advanced workflows | API docs and spec adapters → advanced auth and TLS → workspace snapshots and exchange → diagnostics and performance | Test documented compatibility, no credential leakage, restore, and large workloads. |
-| 7. Distribution | Security review → migration and crash recovery → installers and OS matrix → end to end offline acceptance | On each supported installer, fresh launch and restart offline with a local API, workspace, collection, environment, auth, scripts, and verified tests. |
+## Completed capabilities
 
-The first HTTP slice includes a request editor, a bounded response viewer, and local JavaScript hooks. The quick start adds flat collections, reusable saved requests with both hooks, and an insertable status test. Next within Phase 2: cancellation, structured auth, cookies, file uploads, and a response download path. Phase 3 still includes nested folders, persistent variable scopes, history, and exchange formats. Postman scripting compatibility and collection runners remain in Phase 4.
+- The desktop app bundles its UI and guide and opens local workspaces through SQLite. It has native collection and environment exchange, nested folders, saved requests, themes, keyboard actions, and opt-in draft restoration.
+- The HTTP workbench supports configurable requests and authorization, scoped cookies, bounded response inspection, JavaScript hooks with IntelliSense, and code generation. The optional Local API exposes local metadata and aggregates.
 
-The optional Local API exposes workspace, collection, and saved request metadata plus aggregated request analytics to local scripts. Recording is opt-in per workspace. The API has no write or request execution endpoints.
+## Current development: stability and release foundation
 
-Optional self-hosted sync is post-release work. It must not affect local startup or execution.
+- Per-execution cancellation, FIFO scheduling, a stored concurrency preference, and typed diagnostics. Acceptance: two tabs can send independently; cancelling one leaves the other intact; limit changes preserve running work; the offline harness verifies settings after relaunch.
+- CI, dependency auditing, and package generation. Acceptance: Linux, Windows, and macOS compile checks pass on their runners; Linux acceptance runs with loopback only; each packaged release candidate has checksums, signing status, and an installation smoke test.
+
+## Upcoming priorities
+
+- Improve recovery and migration coverage. Exercise interrupted writes and older schemas with realistic fixtures; preserve user data and explain recovery when a migration cannot complete.
+- Complete library management and variable persistence. Verify rename, delete, and ordering across restart; enforce workspace boundaries and keep credential values out of plaintext exports.
+- Add repeatable local collection runs. Verify ordered requests, iteration data, cancellation, and bounded concurrency against loopback fixtures, and retain per-run assertion results.
+- Expand HTTP uploads and downloads. Verify bounded memory and cancellation with streamed files, multipart uploads, and complete large downloads.
+
+## Future capabilities
+
+- Add import adapters for common API formats with an explicit compatibility report. Test representative fixtures, unsupported fields, validation, and transactional rollback.
+- Add protocol-specific GraphQL, WebSocket/SSE and gRPC editors. Each needs a reproducible local integration fixture and an appropriate inspector; assess MQTT separately.
+- Improve large collection navigation and performance. Set measurable rendering and memory targets before choosing virtualization or disk-backed tooling.
+
+## Post-release ideas
+
+Optional self-hosted collaboration and sync may build on an explicit backup and workspace exchange format. Removing network access must leave startup, existing data, and core request workflows usable.

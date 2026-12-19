@@ -23,7 +23,9 @@ export function RequestDiagnostics({ output }: { output: HttpOutput }) {
   const responseHint = response && statusHint(response.status);
   return <div className="http-editor">
     <dl className="http-headers" aria-label="Request diagnostics">
-      <div><dt>Result</dt><dd>{output.error ? phase : response ? `HTTP ${response.status} ${response.reason}`.trim() : phase}</dd></div>
+      <div><dt>Result</dt><dd>{response ? `HTTP ${response.status} ${response.reason}`.trim() : phase}</dd></div>
+      {output.failure && <div><dt>Execution error</dt><dd>{output.failure.code}</dd></div>}
+      {!!output.queueMs && <div><dt>Wait before execution</dt><dd>{output.queueMs.toLocaleString()} ms</dd></div>}
       {response && <>
         <div><dt>HTTP version</dt><dd>{response.httpVersion || "Unknown"}</dd></div>
         <div><dt>Time to response headers</dt><dd>{response.headersMs.toLocaleString()} ms</dd></div>

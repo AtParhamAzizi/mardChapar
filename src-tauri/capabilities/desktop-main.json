@@ -6,6 +6,8 @@
     "allow-workspace-state",
     "allow-mutate-workspace",
     "allow-send-http",
+    "allow-send-http-execution",
+    "allow-cancel-http",
     "allow-clear-session-cookies",
     "allow-curl-snippet",
     "allow-code-snippet",

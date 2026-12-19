@@ -207,7 +207,7 @@ export function App() {
               tabs={http.tabs(active.id)} addTab={(duplicate) => http.addTab(active.id, duplicate)}
               selectTab={(id) => http.selectTab(active.id, id)} closeTab={(id) => http.closeTab(active.id, id)}
               relocate={(request, collection, folder) => http.relocate(active.id, request, collection, folder)}
-              update={(patch) => http.update(active.id, patch)} send={() => void http.send(active.id)} />}
+              update={(patch) => http.update(active.id, patch)} send={() => void http.send(active.id)} cancel={() => http.cancel(active.id)} />}
             {view === "environments" && <section className="section" key={active.id}>
               <div className="section-heading"><div><h1>Environments</h1><p>Manage variable sets for this workspace.</p></div></div>
               <div className="http-card"><EnvironmentEditor environments={session.environments} active={session.activeEnvironment}
@@ -222,6 +222,7 @@ export function App() {
             {view === "guide" && <OfflineGuide searchRequest={searchRequest} />}
             {view === "analytics" && <Analytics key={active.id} workspaceId={active.id} workspaceName={active.name} />}
             {view === "settings" && <Settings state={state} busy={busy} setTheme={(theme) => void mutate({ kind: "setTheme", theme })}
+              setConcurrency={(limit) => void mutate({ kind: "setConcurrency", limit })}
               shortcuts={() => showShortcuts(true)} restoreDrafts={restoreDrafts === "on"} toggleDrafts={(on) => {
                 if (!on) {
                   try { if (!clearRestoredDrafts()) throw new Error(); }
@@ -271,6 +272,7 @@ export function App() {
       {shortcuts && <CollectionDialog title="Keyboard shortcuts" busy={false} onClose={() => showShortcuts(false)}>
         <dl className="http-headers">{[
           ["Search and commands", "Ctrl/⌘ K"], ["Send request", "Ctrl/⌘ Enter"],
+          ["Cancel selected request", "Escape"],
           ["Save request", "Ctrl/⌘ S"], ["New request tab", "Ctrl/⌘ Shift T"],
           ["Duplicate request tab", "Ctrl/⌘ Shift D"], ["Next / previous tab", "Ctrl/⌘ Tab / Ctrl/⌘ Shift Tab"],
           ["Script IntelliSense", "Ctrl Space"], ["New workspace", "Ctrl/⌘ Shift N"],

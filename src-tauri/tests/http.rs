@@ -707,13 +707,14 @@ async fn scripts_edit_requests_and_reuse_values_from_a_response()
 #[tokio::test]
 async fn script_access_and_resource_limits_block_sends() -> Result<(), Box<dyn std::error::Error>> {
     let engine = HttpEngine::default();
+    let mut sandbox = input("GET", "file:///unused")?;
+    sandbox.before = "mc.test('No host APIs', () => typeof fetch === 'undefined' && typeof require === 'undefined' && typeof process === 'undefined');".into();
+    let sandbox = engine.run(sandbox).await;
+    assert!(sandbox.reports[0].tests[0].passed);
     for (script, expected) in [
-        (
-            "mc.assert(typeof fetch === 'undefined' && typeof require === 'undefined' && typeof process === 'undefined'); throw Error('safe globals');",
-            "safe globals",
-        ),
+        ("throw Error('script content')", "threw an exception"),
         ("while (true) {}", "execution limit"),
-        ("new ArrayBuffer(64 * 1024 * 1024);", "memory"),
+        ("new ArrayBuffer(64 * 1024 * 1024);", "script"),
         (r"mc.setHeader('invalid\nheader', 'value');", "invalid name"),
     ] {
         let mut request = input("GET", "http://127.0.0.1:1")?;
@@ -790,7 +791,10 @@ async fn curl_preview_validates_input_and_uses_head_mode() -> Result<(), Box<dyn
     let missing = engine
         .curl_snippet(input("GET", "http://127.0.0.1:1/{{missing}}")?)
         .await;
-    assert_eq!(missing, Err("Missing session variable: missing".into()));
+    assert_eq!(
+        missing,
+        Err("Missing session variable. Check the request's variable references.".into())
+    );
 
     let mut invalid_json = input("POST", "http://127.0.0.1:1")?;
     invalid_json.request.body_mode = mardchapar::http::BodyMode::Json;
@@ -798,7 +802,10 @@ async fn curl_preview_validates_input_and_uses_head_mode() -> Result<(), Box<dyn
     let send = engine
         .run(input("GET", "http://127.0.0.1:1/{{missing}}")?)
         .await;
-    assert_eq!(send.error, Some("Missing session variable: missing".into()));
+    assert_eq!(
+        send.failure.map(|error| error.code),
+        Some(mardchapar::error::ErrorCode::UnresolvedVariable)
+    );
     assert!(
         engine
             .curl_snippet(invalid_json)
@@ -856,18 +863,15 @@ async fn rejects_invalid_path_bindings_without_a_send() -> Result<(), Box<dyn st
         value: value.into(),
     };
     for (path, expected) in [
-        (vec![], "Set a value for path parameter: id"),
-        (vec![field("id", "")], "Path parameter id cannot be empty"),
-        (vec![field("id", "..")], "Path parameter id cannot be empty"),
+        (vec![], "Set a value for each path parameter"),
+        (vec![field("id", "")], "A path parameter cannot be empty"),
+        (vec![field("id", "..")], "A path parameter cannot be empty"),
         (
             vec![field("id", "one"), field("id", "two")],
             "listed more than once",
         ),
         (vec![field("bad/key", "one")], "Path parameter names use"),
-        (
-            vec![field("id", "{{part}}")],
-            "Missing session variable: part",
-        ),
+        (vec![field("id", "{{part}}")], "Missing session variable"),
     ] {
         let mut request = input("GET", "http://127.0.0.1:1/api/:id")?;
         request.request.path = path;

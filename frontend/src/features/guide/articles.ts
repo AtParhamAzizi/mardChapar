@@ -71,6 +71,16 @@ export const articles = [
     example: "For a 401 response, check authorization and look for a session cookie in the Cookies tab.",
   },
   {
+    title: "Cancel a request or change the queue limit",
+    summary: "Manage simultaneous sends and identify timeouts separately from cancellation.",
+    steps: [
+      "While the selected tab is sending or queued, choose Cancel or press Escape. Other tabs keep running.",
+      "To change the device-wide limit, open app Settings → HTTP / Network. Requests wait in order, and waiting does not count toward the request timeout.",
+      "If a send fails, expand Technical details for the error code and stage. Use the nearby action to edit the request. Retrying could repeat effects on the server.",
+    ],
+    example: "Set the limit to 1 and send in two tabs. Cancel the waiting tab; the first send continues.",
+  },
+  {
     title: "Discover services in the local API catalog",
     summary: "Search saved collections by name and see how many request templates each contains.",
     steps: [

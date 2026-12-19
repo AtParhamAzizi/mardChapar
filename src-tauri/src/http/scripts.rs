@@ -1,9 +1,11 @@
 use std::time::{Duration, Instant};
 
-use rquickjs::{CatchResultExt, Context, Function, Runtime};
+use rquickjs::{Context, Function, Runtime};
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use super::{RequestDraft, ResponsePreview, TestResult, Variables};
+use crate::error::{AppError, ErrorCode, Failure, Stage};
 
 pub(super) const MAX_SCRIPT: usize = 64 * 1024;
 const EXECUTION_TIME: Duration = Duration::from_millis(250);
@@ -22,6 +24,37 @@ impl Hook {
             Self::After => "Post-response",
         }
     }
+
+    fn stage(self) -> Stage {
+        match self {
+            Self::Before => Stage::PreRequestScript,
+            Self::After => Stage::PostResponseScript,
+        }
+    }
+
+    pub(super) fn failure(self, message: &'static str) -> Failure {
+        let code = match self {
+            Self::Before => ErrorCode::PreRequestScriptFailed,
+            Self::After => ErrorCode::PostResponseScriptFailed,
+        };
+        Failure {
+            legacy: format!("{}: {message}", self.label()),
+            error: AppError::new(code, self.stage(), message),
+        }
+    }
+
+    pub(super) fn runtime_failure(self, error: HookError) -> Failure {
+        match error {
+            HookError::Syntax => Failure::local(
+                ErrorCode::ScriptSyntaxError,
+                self.stage(),
+                "The script has a JavaScript syntax error.",
+            ),
+            HookError::Execution => {
+                self.failure("The script threw an exception. Check the script and its inputs.")
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -38,7 +71,14 @@ pub(super) struct HookOutput {
     pub variables: Variables,
     pub logs: Vec<String>,
     pub tests: Vec<TestResult>,
-    pub error: Option<String>,
+    pub error: Option<HookError>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum HookError {
+    Syntax,
+    Execution,
 }
 
 pub(super) async fn run(
@@ -48,47 +88,72 @@ pub(super) async fn run(
     variables: &Variables,
     environment: &Variables,
     response: Option<&ResponsePreview>,
-) -> Result<HookOutput, String> {
+    cancellation: &CancellationToken,
+) -> Result<HookOutput, Failure> {
+    if cancellation.is_cancelled() {
+        return Err(AppError::cancelled(hook.stage()).into());
+    }
     let data = serde_json::to_string(&HookInput {
         request,
         variables,
         environment,
         response,
     })
-    .map_err(|_| format!("{}: could not encode script input.", hook.label()))?;
-    tokio::task::spawn_blocking(move || execute(source, data))
+    .map_err(|_| hook.failure("Could not encode script input."))?;
+    let worker_token = cancellation.clone();
+    tokio::task::spawn_blocking(move || execute(hook, source, data, worker_token))
         .await
-        .map_err(|_| format!("{}: script worker stopped unexpectedly.", hook.label()))?
-        .map_err(|error| format!("{}: {error}", hook.label()))
+        .map_err(|_| hook.failure("The script worker stopped unexpectedly."))?
 }
 
-fn execute(source: String, data: String) -> Result<HookOutput, String> {
-    let runtime = Runtime::new().map_err(|_| "Could not start the JavaScript runtime.")?;
+fn execute(
+    hook: Hook,
+    source: String,
+    data: String,
+    cancellation: CancellationToken,
+) -> Result<HookOutput, Failure> {
+    if cancellation.is_cancelled() {
+        return Err(AppError::cancelled(hook.stage()).into());
+    }
+    let runtime =
+        Runtime::new().map_err(|_| hook.failure("Could not start the JavaScript runtime."))?;
     runtime.set_memory_limit(SCRIPT_HEAP);
     runtime.set_max_stack_size(256 * 1024);
-    let context = Context::full(&runtime).map_err(|_| "Could not create a JavaScript context.")?;
+    let context = Context::full(&runtime)
+        .map_err(|_| hook.failure("Could not create a JavaScript context."))?;
     let deadline = Instant::now() + EXECUTION_TIME;
-    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    let worker_token = cancellation.clone();
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        worker_token.is_cancelled() || Instant::now() >= deadline
+    })));
 
     let result = context.with(|context| {
         let execute: Function = context
             .eval(include_str!("script_api.js"))
-            .catch(&context)
-            .map_err(|error| bounded_error(&error.to_string()))?;
-        let json: String = execute
-            .call((data, source))
-            .catch(&context)
-            .map_err(|error| bounded_error(&error.to_string()))?;
+            .map_err(|_| hook.failure("Could not initialize the script API."))?;
+        let json: String = execute.call((data, source)).map_err(|error| match error {
+            rquickjs::Error::Allocation => Failure::local(
+                ErrorCode::ScriptMemoryLimit,
+                hook.stage(),
+                "The script could not allocate memory within its limit.",
+            ),
+            _ => hook.failure("Could not execute the script. Check its inputs and resource use."),
+        })?;
         serde_json::from_str::<HookOutput>(&json).map_err(|_| {
-            "The script produced invalid data. Check mc.request fields and variable values.".into()
+            hook.failure(
+                "The script produced invalid data. Check mc.request fields and variable values.",
+            )
         })
     });
+    if cancellation.is_cancelled() {
+        return Err(AppError::cancelled(hook.stage()).into());
+    }
     if Instant::now() >= deadline {
-        return Err("Script exceeded the 250 ms execution limit.".into());
+        return Err(Failure::local(
+            ErrorCode::ScriptTimeout,
+            hook.stage(),
+            "Script exceeded the 250 ms execution limit.",
+        ));
     }
     result
-}
-
-fn bounded_error(message: &str) -> String {
-    message.chars().take(512).collect()
 }

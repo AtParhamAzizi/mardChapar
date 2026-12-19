@@ -6,6 +6,7 @@
   "scripts": {
     "desktop": "tauri",
     "build": "npm --workspace frontend run build",
+    "typecheck": "npm --workspace frontend run typecheck",
     "test": "npm --workspace frontend run test"
   },
   "devDependencies": {

@@ -144,3 +144,35 @@ async fn sqlite_schema_enforces_selection_and_reports_integrity()
     assert_eq!(journal, "wal");
     Ok(())
 }
+#[tokio::test]
+async fn concurrency_limit_validates_and_survives_reopen() {
+    use mardchapar::storage::{Store, StoreError, WorkspaceChange};
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("prefs.sqlite3");
+    let store = Store::open(&database).await.unwrap();
+    assert_eq!(store.snapshot().await.unwrap().max_concurrent_requests, 10);
+    for limit in [0, 101] {
+        assert!(matches!(
+            store
+                .mutate(WorkspaceChange::SetConcurrency { limit })
+                .await,
+            Err(StoreError::InvalidConcurrency)
+        ));
+    }
+    store
+        .mutate(WorkspaceChange::SetConcurrency { limit: 3 })
+        .await
+        .unwrap();
+    drop(store);
+    assert_eq!(
+        Store::open(&database)
+            .await
+            .unwrap()
+            .snapshot()
+            .await
+            .unwrap()
+            .max_concurrent_requests,
+        3
+    );
+}

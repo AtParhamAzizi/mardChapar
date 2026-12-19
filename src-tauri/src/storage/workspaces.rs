@@ -24,6 +24,7 @@ pub struct Workspace {
 pub struct WorkspaceState {
     pub active_workspace_id: i64,
     pub theme: Theme,
+    pub max_concurrent_requests: u32,
     pub workspaces: Vec<Workspace>,
 }
 
@@ -35,9 +36,19 @@ pub enum WorkspaceChange {
     Select { id: i64 },
     Delete { id: i64 },
     SetTheme { theme: Theme },
+    SetConcurrency { limit: u32 },
 }
 
 impl Store {
+    pub(crate) async fn workspace_exists(&self, id: i64) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ?)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     pub async fn snapshot(&self) -> Result<WorkspaceState, StoreError> {
         let mut tx = self.pool.begin().await?;
         let state = read_state(&mut tx).await?;
@@ -82,6 +93,15 @@ impl Store {
                     .execute(&mut *tx)
                     .await?;
             }
+            WorkspaceChange::SetConcurrency { limit } => {
+                if !(1..=crate::executions::MAX_LIMIT).contains(&limit) {
+                    return Err(StoreError::InvalidConcurrency);
+                }
+                sqlx::query("UPDATE app_state SET max_concurrent_requests = ? WHERE id = 1")
+                    .bind(limit)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         let state = read_state(&mut tx).await?;
         tx.commit().await?;
@@ -109,16 +129,18 @@ fn map_name_error(error: sqlx::Error) -> StoreError {
 }
 
 async fn read_state(connection: &mut SqliteConnection) -> Result<WorkspaceState, StoreError> {
-    let (active_workspace_id, theme): (i64, Theme) =
-        sqlx::query_as("SELECT active_workspace_id, theme FROM app_state WHERE id = 1")
-            .fetch_one(&mut *connection)
-            .await?;
+    let (active_workspace_id, theme, max_concurrent_requests): (i64, Theme, u32) = sqlx::query_as(
+        "SELECT active_workspace_id, theme, max_concurrent_requests FROM app_state WHERE id = 1",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
     let workspaces = sqlx::query_as("SELECT id, name, created_at FROM workspaces ORDER BY id")
         .fetch_all(connection)
         .await?;
     Ok(WorkspaceState {
         active_workspace_id,
         theme,
+        max_concurrent_requests,
         workspaces,
     })
 }

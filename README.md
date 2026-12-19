@@ -47,7 +47,7 @@ mc.test("Status is OK", () => mc.response.status === 200);
 mc.setvariable("last_status", mc.response.status);
 ```
 
-Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
+Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Session variables, environments, live responses, history, and test results clear on exit. Saved tabs reopen; unsaved drafts reopen only if you enable **Restore unsaved request drafts** in Settings. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
 ### Switch environments
 
@@ -94,6 +94,12 @@ To send a test fixture, select **Body → Binary file → Choose test file**. Fi
 ### Request settings
 
 Open **Settings** inside the request editor to set its timeout or choose an HTTP version. **Auto** negotiates the protocol with the server. Choose **HTTP/1.1** if an endpoint or intermediary has trouble with HTTP/2. The response shows the version it used, and generated cURL includes `--http1.1` when selected. Saved requests keep both settings.
+
+While a request runs or waits in the queue, choose **Cancel** or press **Escape** in the selected request tab. Other tabs continue independently. Closing a running tab asks for confirmation; the same dialog identifies unsaved changes. Cancellation preserves your draft and the previous response, if available. The server may already have processed the request.
+
+Under the app’s **Settings → HTTP / Network**, set the maximum concurrent requests between 1 and 100 (default 10). Requests above the limit wait in arrival order, with a maximum of 32 waiting. Increasing the limit admits waiting requests; lowering it lets active requests finish. Queue time and script execution are outside the network timeout. The network timeout covers the exchange and response preview, including authentication exchanges made during Send.
+
+When a send fails, use the action under the error to jump to the relevant part of the request. **Technical details** shows a stable error code and stage without copying the URL, credentials, or request body. An HTTP error status is still a response you can inspect. Retrying is always a user action.
 
 For an HTTPS service signed by a private CA, use **Settings → Choose CA file**. Choose a PEM file containing up to 16 certificates and no private keys (256 KiB maximum). mardChapar adds those certificates to its trust for this request and still verifies the server hostname. Choose the file again after reopening the request. Configure trust separately when running exported code.
 
@@ -156,6 +162,12 @@ The native Linux executable also filters Snap paths inherited from terminals suc
 
 ## Verification
 
+Run `npm ci`, `npm test`, `npm run typecheck`, and `npm run build` at the workspace root (Node.js 22 in CI). Run `cargo fmt --manifest-path src-tauri/Cargo.toml --all --check`, `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings`, and `cargo test --manifest-path src-tauri/Cargo.toml --locked` with stable Rust. Build the frontend before running the desktop compile check with `cargo check --manifest-path src-tauri/Cargo.toml --locked --features custom-protocol`.
+
+Use `Ctrl/⌘ K` for search and commands, `Ctrl/⌘ Enter` to send, `Escape` to cancel the selected request, and `Ctrl/⌘ S` to save. The full list is under **Settings → Keyboard shortcuts**.
+
+See [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [Feature matrix](FEATURE_MATRIX.md), [Roadmap](ROADMAP.md), [Contributing](CONTRIBUTING.md), and [Releasing](docs/releasing.md). The [offline guide](frontend/src/features/guide/articles.ts) is also packaged in the app. See the feature matrix for planned capabilities, including collection runners and additional protocols.
+
 ```sh
 npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml
@@ -163,6 +175,4 @@ npm run desktop -- build --no-bundle --debug
 bash scripts/offline-linux.sh
 ```
 
-The Linux smoke test needs a built standalone binary, Bubblewrap with user namespaces enabled, Xvfb, xauth, D-Bus, `tauri-driver`, `WebKitWebDriver` compatible with the local WebKitGTK, cURL, Node.js, OpenSSL, and Python 3 with its SQLite module. It starts with fresh application data and a network namespace containing only loopback. Pass a binary path to test a different build, or set `MARDCHAPAR_TEST_PYTHON` to select a Python installation.
-
-See [architecture and risks](ARCHITECTURE.md), [planned capability and verification status](FEATURE_MATRIX.md), [roadmap](ROADMAP.md), [security](SECURITY.md), and [contributing](CONTRIBUTING.md).
+The Linux smoke test needs a built standalone binary, Bubblewrap with user namespaces enabled, Xvfb, xauth, D-Bus, `tauri-driver`, `WebKitWebDriver` compatible with the local WebKitGTK, cURL, Node.js, OpenSSL, and Python 3 with its SQLite module. It starts with fresh application data and a network namespace containing only loopback. Pass a binary path to test a different build, or set `MARDCHAPAR_TEST_PYTHON` to select a Python installation. Set `MARDCHAPAR_ACCEPTANCE_EXECUTION_ONLY=1` to run only the cancellation and concurrency checks under the same isolation.
