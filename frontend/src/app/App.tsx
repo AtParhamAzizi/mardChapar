@@ -3,7 +3,7 @@ import { BookOpen, ChartNoAxesColumn, ChevronDown, FolderClosed, FolderOpen, His
 import { CommandPalette } from "./CommandPalette";
 import { usePreference } from "./usePreference";
 import { Analytics } from "../features/analytics/Analytics";
-import { HttpWorkspace } from "../features/http/HttpWorkspace";
+import { HttpWorkspace, type WorkspaceAction } from "../features/http/HttpWorkspace";
 import { useHttpSessions } from "../features/http/useHttpSessions";
 import { EnvironmentEditor } from "../features/http/EnvironmentEditor";
 import { RequestHistory } from "../features/http/RequestHistory";
@@ -12,6 +12,9 @@ import { Settings } from "../features/settings/Settings";
 import { WorkspaceDialog, type DialogAction } from "../features/workspaces/WorkspaceDialog";
 import { WorkspaceOverview } from "../features/workspaces/WorkspaceOverview";
 import { changeWorkspace, errorMessage, loadWorkspaces, type Change, type Snapshot } from "../services/workspaces";
+import { listCollections, type Collection } from "../services/collections";
+import { CollectionDialog } from "../features/http/CollectionDialogs";
+import { clearRestoredDrafts } from "../features/http/requestSessionStorage";
 
 const views = [
   { id: "http", label: "HTTP client", Icon: Send },
@@ -30,13 +33,31 @@ export function App() {
   const [state, setState] = useState<Snapshot>();
   const [view, setView] = useState<View>("http");
   const [palette, setPalette] = useState(false);
+  const [indexed, setIndexed] = useState<{ workspaceId: number; items: Collection[] }>();
+  const [intent, setIntent] = useState<WorkspaceAction>();
+  const [shortcuts, showShortcuts] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [variableQuery, setVariableQuery] = useState("");
+  const [restoreDrafts, setRestoreDrafts] = usePreference("restoreDrafts", "off", ["off", "on"] as const);
   const [sidebar, setSidebar] = usePreference("sidebar", "expanded", ["expanded", "compact"] as const);
   const [dialog, setDialog] = useState<DialogAction>();
   const [searchRequest, setSearchRequest] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
-  const http = useHttpSessions();
+  const http = useHttpSessions(restoreDrafts === "on");
+  const activeId = state?.activeWorkspaceId;
+  const restore = http.restore;
+  useEffect(() => { if (activeId !== undefined) void restore(activeId); }, [activeId, restore]);
+  useEffect(() => {
+    if (!palette || activeId === undefined) return;
+    let current = true;
+    listCollections(activeId).then(
+      (items) => { if (current) setIndexed({ workspaceId: activeId, items }); },
+      () => { if (current) setIndexed(undefined); },
+    );
+    return () => { current = false; };
+  }, [palette, activeId]);
 
   const load = useCallback(async () => {
     if (operation.current) return;
@@ -74,6 +95,7 @@ export function App() {
       const key = event.key.toLowerCase();
       if (key === "k" && !event.shiftKey) {
         event.preventDefault();
+        setIndexed(undefined);
         setPalette(true);
       } else if (key === "n" && event.shiftKey) {
         event.preventDefault();
@@ -118,6 +140,12 @@ export function App() {
     if (id !== state.activeWorkspaceId) void mutate({ kind: "select", id });
   };
   const session = http.session(active.id);
+  const dispatch = (action: WorkspaceAction) => {
+    setIntent(action);
+    setView(action.kind === "import" || action.kind === "overview" || action.kind === "folder" ? "collections" : "http");
+  };
+  const library = indexed?.workspaceId === active.id && palette ? indexed.items : [];
+  const environments = session.environments;
 
   return (
     <div className="desktop" data-sidebar={sidebar}>
@@ -135,8 +163,8 @@ export function App() {
               {state.workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select><ChevronDown size={14} />
           </div>
-          <button className="button search-button" onClick={() => setPalette(true)} aria-label="Open command palette"
-            title="Command palette (Ctrl or Command + K)"><Search size={15} /><span>Commands</span><kbd>⌘/Ctrl K</kbd></button>
+          <button className="button search-button" onClick={() => { setIndexed(undefined); setPalette(true); }} aria-label="Open command palette"
+            title="Command palette (Ctrl or Command + K)"><Search size={15} /><span>Search</span><kbd>⌘/Ctrl K</kbd></button>
           <button className="icon-button theme-toggle" type="button" aria-label="Light theme"
             aria-pressed={state.theme === "light"} disabled={busy}
             title={state.theme === "dark" ? "Switch to White Crimson" : "Switch to Black Crimson"}
@@ -148,12 +176,21 @@ export function App() {
       </header>
 
       <aside className="sidebar" id="desktop-sidebar">
-        <span className="eyebrow sidebar-caption">WORKSPACE</span>
         <nav aria-label="Desktop">
-          {views.map(({ id, label, Icon }) => (
+          {[
+            { title: "DEVELOP", entries: views.slice(0, 4) },
+            { title: "WORKSPACE", entries: views.slice(4, 7) },
+            { title: "SUPPORT", entries: views.slice(7) },
+          ].map(({ title, entries }) => <div className="navigation-group" key={title}>
+            <span className="eyebrow sidebar-caption">{title}</span>
+            {entries.map(({ id, label, Icon }) => (
             <button className="nav-button" key={id} aria-current={view === id ? "page" : undefined}
-              title={label} onClick={() => setView(id)}><Icon size={16} aria-hidden="true" /><span>{label}</span></button>
-          ))}
+              title={label} onClick={() => {
+                if (id === "environments") setVariableQuery("");
+                if (id === "history") setHistoryQuery("");
+                setView(id);
+              }}><Icon size={16} aria-hidden="true" /><span>{label}</span></button>
+          ))}</div>)}
         </nav>
         <button className="button sidebar-new" title="New workspace" onClick={() => showDialog({ kind: "create" })} disabled={busy}><Plus size={16} /><span>New workspace</span></button>
       </aside>
@@ -165,36 +202,81 @@ export function App() {
             {!dialog && error && <p role="alert" className="error">{error}</p>}
             {(view === "http" || view === "collections") && <HttpWorkspace key={active.id}
               workspaceId={active.id} showLibrary={view === "collections"} showEditor={() => setView("http")}
-              session={session} setDraft={(saved) => http.setDraft(active.id, saved)}
+              intent={intent} consume={() => setIntent(undefined)}
+              session={session} setDraft={(saved, collection) => http.setDraft(active.id, saved, collection)}
               tabs={http.tabs(active.id)} addTab={(duplicate) => http.addTab(active.id, duplicate)}
               selectTab={(id) => http.selectTab(active.id, id)} closeTab={(id) => http.closeTab(active.id, id)}
-              relocate={(request, collection) => http.relocate(active.id, request, collection)}
+              relocate={(request, collection, folder) => http.relocate(active.id, request, collection, folder)}
               update={(patch) => http.update(active.id, patch)} send={() => void http.send(active.id)} />}
             {view === "environments" && <section className="section" key={active.id}>
               <div className="section-heading"><div><h1>Environments</h1><p>Manage variable sets for this workspace.</p></div></div>
               <div className="http-card"><EnvironmentEditor environments={session.environments} active={session.activeEnvironment}
-                overrides={session.variables} disabled={session.sending}
+                initialQuery={variableQuery} overrides={session.variables} disabled={session.sending}
                 onChange={(environments, activeEnvironment) => http.update(active.id, { environments, activeEnvironment })} /></div>
             </section>}
-            {view === "history" && <RequestHistory key={active.id} items={http.history(active.id)} clear={() => http.clearHistory(active.id)} />}
+            {view === "history" && <RequestHistory key={`${active.id}:${historyQuery}`} initialQuery={historyQuery}
+              items={http.history(active.id)} clear={() => http.clearHistory(active.id)} />}
             {(view === "overview" || view === "workspaces") &&
               <WorkspaceOverview state={state} active={active} busy={busy} openDialog={showDialog} select={select}
                 openGuide={() => setView("guide")} manage={view === "workspaces"} />}
             {view === "guide" && <OfflineGuide searchRequest={searchRequest} />}
             {view === "analytics" && <Analytics key={active.id} workspaceId={active.id} workspaceName={active.name} />}
-            {view === "settings" && <Settings state={state} busy={busy} setTheme={(theme) => void mutate({ kind: "setTheme", theme })} />}
+            {view === "settings" && <Settings state={state} busy={busy} setTheme={(theme) => void mutate({ kind: "setTheme", theme })}
+              shortcuts={() => showShortcuts(true)} restoreDrafts={restoreDrafts === "on"} toggleDrafts={(on) => {
+                if (!on) {
+                  try { if (!clearRestoredDrafts()) throw new Error(); }
+                  catch { setError("Could not remove stored drafts. The preference was not changed."); return; }
+                }
+                setError("");
+                setRestoreDrafts(on ? "on" : "off");
+              }} />}
           </div>
         </div>
       </main>
 
-      <footer className="status-bar"><span><span className="online-dot" /> Local storage ready</span><span>mardChapar</span></footer>
+      <footer className="status-bar"><span><span className="online-dot" /> Local storage ready</span>
+        {http.persistError && <span role="status">Tabs could not be stored. Save important drafts before closing.</span>}
+        <button type="button" onClick={() => showShortcuts(true)}>Shortcuts</button></footer>
       {palette && <CommandPalette close={() => setPalette(false)} commands={[
+        { label: "New request", keywords: "create tab HTTP", shortcut: "Ctrl/⌘ ⇧ T", run: () => dispatch({ kind: "new" }) },
+        { label: "Duplicate current request", shortcut: "Ctrl/⌘ ⇧ D", run: () => dispatch({ kind: "duplicate" }) },
+        { label: "Import collection", run: () => dispatch({ kind: "import" }) },
+        { label: "Open console", keywords: "tests logs scripts", run: () => dispatch({ kind: "console" }) },
+        { label: "Keyboard shortcuts", keywords: "help keys", run: () => showShortcuts(true) },
+        { label: "Clear session history", run: () => { http.clearHistory(active.id); setHistoryQuery(""); setView("history"); } },
         ...views.map(({ id, label }) => ({ label: `Go to ${label}`, run: () => setView(id) })),
         { label: "Search offline guide", keywords: "help docs", run: searchGuide },
         { label: "New workspace", shortcut: "Ctrl/⌘ ⇧ N", run: () => showDialog({ kind: "create" }) },
         { label: "Toggle sidebar", run: () => setSidebar(sidebar === "expanded" ? "compact" : "expanded") },
         { label: "Switch theme", keywords: "light dark appearance", run: () => { void mutate({ kind: "setTheme", theme: state.theme === "dark" ? "light" : "dark" }); } },
+        ...library.flatMap(({ id, name, requests, folders }) => [
+          { id: `collection:${id}`, label: name, detail: "Collection · Overview and export", run: () => dispatch({ kind: "overview", id }) },
+          ...folders.map((folder) => ({ id: `folder:${id}:${folder.join("/")}`, label: folder.at(-1) ?? name,
+            detail: `Folder · ${name}/${folder.join("/")}`, run: () => dispatch({ kind: "folder", query: folder.join("/") }) })),
+          ...requests.map((request) => ({ id: `request:${request.id}`, label: request.name,
+            detail: `${request.method} · ${[name, ...request.folder].join("/")}`,
+            keywords: "saved request", run: () => dispatch({ kind: "open", id: request.id }) })),
+        ]),
+        ...environments.flatMap(({ name, variables }) => [
+          { id: `env:${name}`, label: `Use environment ${name}`, detail: "Environment", run: () => {
+            if (!session.sending) http.update(active.id, { activeEnvironment: name });
+            setVariableQuery(""); setView("environments");
+          } },
+          ...Object.keys(variables).map((variable) => ({ id: `var:${name}:${variable}`, label: variable, detail: `Variable · ${name}`,
+            run: () => { if (!session.sending) http.update(active.id, { activeEnvironment: name }); setVariableQuery(variable); setView("environments"); } })),
+        ]),
+        ...http.history(active.id).map(({ id, method, label, status }) => ({ id: `history:${id}`, label, detail: `History · ${method} · ${status ?? "No response"}`,
+          run: () => { setHistoryQuery(label); setView("history"); } })),
       ]} />}
+      {shortcuts && <CollectionDialog title="Keyboard shortcuts" busy={false} onClose={() => showShortcuts(false)}>
+        <dl className="http-headers">{[
+          ["Search and commands", "Ctrl/⌘ K"], ["Send request", "Ctrl/⌘ Enter"],
+          ["Save request", "Ctrl/⌘ S"], ["New request tab", "Ctrl/⌘ Shift T"],
+          ["Duplicate request tab", "Ctrl/⌘ Shift D"], ["Next / previous tab", "Ctrl/⌘ Tab / Ctrl/⌘ Shift Tab"],
+          ["Script IntelliSense", "Ctrl Space"], ["New workspace", "Ctrl/⌘ Shift N"],
+        ].map(([name, keys]) => <div key={name}><dt>{name}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>
+        <button type="button" className="button" autoFocus onClick={() => showShortcuts(false)}>Close</button>
+      </CollectionDialog>}
       {dialog && <WorkspaceDialog action={dialog} busy={busy} error={error} onSubmit={mutate}
         onClose={() => { setDialog(undefined); setError(""); }} />}
     </div>

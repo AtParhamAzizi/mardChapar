@@ -93,7 +93,7 @@ export function ImportCollectionDialog({ busy, error, onClose, onImport }: {
     }
     try {
       const parsed = JSON.parse(document);
-      if (parsed?.format !== "mardchapar-collection-v1" || typeof parsed.name !== "string" ||
+      if (!["mardchapar-collection-v1", "mardchapar-collection-v2"].includes(parsed?.format) || typeof parsed.name !== "string" ||
           typeof parsed.description !== "string" || !Array.isArray(parsed.requests) || parsed.requests.length > 100 ||
           parsed.requests.some((item: unknown) => !item || typeof item !== "object" || !("name" in item) || typeof item.name !== "string")) {
         throw new Error();

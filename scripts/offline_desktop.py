@@ -446,7 +446,6 @@ def verify_http(app):
 
 def save_quick_start(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin.removeprefix("http://") + "/quick/:name")
     app.button("Path")
     app.button("Add row")
@@ -479,10 +478,11 @@ def save_quick_start(app, origin):
 
 
 def reopen_quick_start(app, origin):
-    app.button("Collections")
-    app.heading("Collections")
-    wait_until(lambda: app.js("return document.querySelector('.collection-name')?.textContent") == "Getting started")
-    app.click('[aria-label="Open Local greeting"]')
+    app.click('[aria-label="Open command palette"]')
+    app.type('[aria-label="Search commands"]', "local greet")
+    wait_until(lambda: app.js("return document.querySelector('[role=option][aria-selected=true]')?.textContent?.includes('Local greeting')"),
+               "saved request in local search")
+    app.type('[aria-label="Search commands"]', "\ue007")
     app.heading("HTTP client")
     assert app.js("""return document.querySelector('[aria-label="Request URL"]').value""") == origin.removeprefix("http://") + "/quick/:name"
     app.button("Path")
@@ -671,7 +671,6 @@ def verify_tls_authorization(app):
         tls.load_cert_chain(Path(directory) / "server.pem", Path(directory) / "server.key")
         with echo_server(tls) as origin:
             app.button("New request")
-            app.button("Discard edits", "//dialog")
             url = '[aria-label="Request URL"]'
             app.type(url, origin + "/auth")
             app.button("Variables")
@@ -688,7 +687,7 @@ def verify_tls_authorization(app):
 
             def verify_rejected(description):
                 app.button("Send")
-                wait_until(lambda: "TLS certificate" in (app.js("return document.querySelector('.workbench-request > [role=alert]')?.textContent") or ""), description)
+                wait_until(lambda: "TLS certificate" in (app.js("return document.querySelector('.request-error [role=alert]')?.textContent") or ""), description)
                 assert not app.find('[aria-label="Response body"]')
 
             verify_rejected("private CA rejected before selection")
@@ -708,7 +707,6 @@ def verify_tls_authorization(app):
 
 def verify_api_key(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin + "/api-key")
     app.button("Variables")
     app.type('.http-editor input:not([type="password"])', "service-key")
@@ -743,7 +741,6 @@ def verify_api_key(app, origin):
 
 def verify_digest(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin + "/digest?term=a%2Bb")
     app.js("""
         const method = document.querySelector('[aria-label="HTTP method"]');
@@ -789,7 +786,6 @@ def verify_digest(app, origin):
 
 def verify_oauth(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     url = '[aria-label="Request URL"]'
     app.type(url, origin + "/oauth/signed?name=a%2Bb")
 
@@ -834,7 +830,6 @@ def verify_oauth(app, origin):
 
 def verify_signing(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     url = '[aria-label="Request URL"]'
     app.type(url, origin + "/signing/hawk?name=a%2Bb")
     app.js("""
@@ -919,7 +914,6 @@ def verify_signing(app, origin):
 
 def verify_response_tools(app, origin):
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin + "/response-tools")
     app.button("Send")
     wait_until(lambda: app.find('[aria-label="Response body"]'), "searchable response")
@@ -985,7 +979,6 @@ def verify_response_tools(app, origin):
 def verify_environments(app, origin):
     app.js("document.querySelector('.main-scroll').scrollTop = 0")
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin + "/{{env_target}}")
     app.button("Environments", "//*[@aria-label='HTTP request']")
 
@@ -1112,7 +1105,6 @@ def verify_environments(app, origin):
 def verify_variable_capture(app, origin):
     app.js("document.querySelector('.main-scroll').scrollTop = 0")
     app.button("New request")
-    app.button("Discard edits", "//dialog")
     url = '[aria-label="Request URL"]'
     body = '[aria-label="Response body"]'
     app.type(url, origin + "/capture-source")
@@ -1154,6 +1146,7 @@ def verify_saved_example(app):
     app.click(".http-example summary")
     assert app.js('return document.querySelector(".http-example pre").textContent') == '{"greeting":"reviewed"}'
     assert "HTTP 200" in app.js('return document.querySelector(".http-example summary").textContent')
+    app.js("""document.querySelector('[aria-label="Delete example Sample greeting"]').scrollIntoView({block:'center'})""")
     app.click('[aria-label="Delete example Sample greeting"]')
     app.button("Delete example", "//dialog")
     wait_until(lambda: not app.find(".http-example"), "deleted example")
@@ -1209,12 +1202,13 @@ def verify_instrument_workbench(app, origin):
     app.heading("History")
     assert app.js("return document.querySelector('tbody').textContent.includes('200')")
     app.button("HTTP client")
+    prior_tabs = app.js("return document.querySelectorAll('.request-tab-item').length")
     app.click('[aria-label="Add request tab"]')
     url = '[aria-label="Request URL"]'
     app.type(url, origin + "/instrument")
     app.click('[aria-label="Duplicate request tab"]')
     assert app.js(f"return document.querySelector({json.dumps(url)}).value") == origin + "/instrument"
-    assert app.js("return document.querySelectorAll('.request-tab-item').length") == 3
+    assert app.js("return document.querySelectorAll('.request-tab-item').length") == prior_tabs + 2
     app.type(url, origin + "/instrument-copy", clear=True)
     app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', ctrlKey: true, shiftKey: true}));")
     assert app.js(f"return document.querySelector({json.dumps(url)}).value") == origin + "/instrument"
@@ -1282,6 +1276,33 @@ def verify_collection_moves(app):
     """)
     app.button("Move request", "//dialog")
     wait_until(lambda: location() == "Move source", "saved request moved through the dialog")
+    app.click('[aria-label="New folder in Move source"]')
+    app.type('dialog input[name="folder-name"]', "Routes")
+    app.button("Create folder", "//dialog")
+    wait_until(lambda: app.find(".collection-folder summary"), "new collection folder")
+    app.type('[aria-label="Filter collections and requests"]', "Routes", clear=True)
+    app.button("New subfolder")
+    app.type('dialog input[name="folder-name"]', "Read")
+    app.button("Create folder", "//dialog")
+    wait_until(lambda: app.find(".collection-folder .collection-folder summary"), "nested folder created")
+    app.js("""const filter = document.querySelector('[aria-label="Filter collections and requests"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(filter, 'Move');
+        filter.dispatchEvent(new Event('input', {bubbles:true}));""")
+    app.click('[aria-label="Move Move fixture"]')
+    app.js("""const folder = [...document.querySelectorAll('dialog select')].at(-1);
+        folder.value = 'Routes/Read'; folder.dispatchEvent(new Event('change', {bubbles:true}));""")
+    app.button("Move request", "//dialog")
+    app.js("""const filter = document.querySelector('[aria-label="Filter collections and requests"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(filter, 'Routes/Read');
+        filter.dispatchEvent(new Event('input', {bubbles:true}));""")
+    wait_until(lambda: app.js("""return document.querySelector('[aria-label="Open Move fixture"]')?.closest('details')?.querySelector('summary')?.textContent === 'Read'"""),
+               "moved request inside nested folder")
+    app.click('[aria-label="Overview for Move source"]')
+    app.button("Prepare collection JSON", "//dialog")
+    wait_until(lambda: app.js("""return [...document.querySelectorAll('dialog textarea')].some(element =>
+        element.value.includes('mardchapar-collection-v2') && element.value.includes('"Routes","Read"'))"""),
+        "nested folder paths in the export")
+    app.button("Close", "//dialog")
 
 
 def run():
@@ -1358,9 +1379,22 @@ def run():
                 wait_until(lambda: app.js("return getComputedStyle(document.documentElement).colorScheme") == "light")
                 app.js('document.querySelector("#local-api-title")?.scrollIntoView({block: "center"})')
                 verify_local_api(app)
+                app.button("Settings")
+                app.click('input[type="checkbox"]', "css selector")
+                app.button("HTTP client")
+                app.button("New request")
+                assert app.js("return document.activeElement?.getAttribute('aria-label')") == "Request URL"
+                app.type('[aria-label="Request URL"]', origin + "/restored-draft")
+                app.button("New request")
+                app.type('[aria-label="Request URL"]', origin + "/restored-other")
+                wait_until(lambda: app.js("return Object.keys(localStorage).some(key => key.startsWith('mardchapar.request-session.v1.') && localStorage.getItem(key).includes('restored-other'))"),
+                           "draft snapshot persisted")
 
             with Desktop() as app:
                 app.heading("HTTP client")
+                wait_until(lambda: app.js("return document.querySelector('[aria-label=\"Request URL\"]')?.value?.endsWith('/restored-other')"),
+                           "active unsaved draft restored")
+                assert app.js("return document.querySelector('.request-tablist').textContent.includes('/restored-draft')")
                 app.button("Overview")
                 app.heading("Offline API v2")
                 assert app.js("return document.documentElement.dataset.theme") == "light"

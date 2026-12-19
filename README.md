@@ -8,7 +8,9 @@ Switch between **Black Crimson** and **White Crimson** from the toolbar or **Set
 
 Press **Ctrl/Cmd+K** to open the command palette. Use **Ctrl/Cmd+Shift+T** to add a request tab, **Ctrl/Cmd+Shift+D** to duplicate it, **Ctrl/Cmd+Enter** to send, and **Ctrl/Cmd+S** to save. Use **Ctrl+Tab** or **Ctrl+Shift+Tab** to switch request tabs.
 
-The response viewer offers **Pretty**, **Raw**, and a collapsible **Preview** for complete JSON. Use the split button on a wide window to place the request and response side by side, then drag the divider or focus it and use the arrow keys. In **Collections**, drag a saved request onto another collection or use its **Move** action. **History** keeps up to 100 attempts per workspace while the app is open; it omits URLs and payloads.
+Search by request name, method, collection, folder, environment, variable name, or recent request label. Creating or opening a request preserves the other tabs. Saved tabs reopen automatically; **Settings → Work session** can also restore unsaved drafts, including any text entered into URLs, headers, bodies, or scripts. Session variable values, attached files, cookies, responses, and history are not part of tab restoration.
+
+The response viewer offers **Pretty**, **Raw**, and a collapsible **Preview** with JSON path and value copying. Complete text bodies can be downloaded. Use the split button on a wide window to place the request and response side by side, then drag the divider or focus it and use the arrow keys. In **Collections**, add nested folders, create requests directly in a folder, or move saved requests by dragging them or using **Move**. **History** keeps up to 100 attempts per workspace while the app is open; it omits URLs and payloads.
 
 ## Quick start: Send, save, and test
 
@@ -25,7 +27,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 
 Use **Collections → New collection** to create a group before adding requests. Use the pencil next to a collection name to rename it; its saved requests stay in the same group.
 
-Open a collection’s **Overview** to see its request count and save a description. Use **Prepare collection JSON** to copy a snapshot of the description, request templates, and their scripts. Paste it into **Collections → Import collection** to review the request names and create a separate local copy. Review saved content before sharing and imported scripts before sending. The snapshot uses mardChapar’s own versioned format (see [collection JSON schema](docs/collection-v1.schema.json)) and excludes session values, files, cookies, and response examples.
+Open a collection’s **Overview** to see its request count and save a description. Use **Prepare collection JSON** to copy a snapshot of the description, request templates, and their scripts. Paste it into **Collections → Import collection** to review the request names and create a separate local copy. Review saved content before sharing and imported scripts before sending. Snapshots exclude session values, files, cookies, and response examples. Flat collections use [version 1](docs/collection-v1.schema.json); collections with folders use [version 2](docs/collection-v2.schema.json).
 
 ## HTTP and JavaScript
 

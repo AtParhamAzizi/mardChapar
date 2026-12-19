@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Braces, Copy, Search, WrapText } from "lucide-react";
+import { Braces, Copy, Download, Search, WrapText } from "lucide-react";
 import { usePreference } from "../../app/usePreference";
 import type { HttpOutput, Json } from "../../services/http";
 import { ResponseExamples } from "./ResponseExamples";
@@ -102,12 +102,15 @@ function SearchableBody({ body, syntax, onCapture }: { body: string; syntax: boo
   </>;
 }
 
-export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed, onCapture }: {
+export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed, onCapture, showConsole }: {
   workspaceId: number; output: HttpOutput | null; sending: boolean; requestId?: number; captureAllowed: boolean;
   onCapture: (value: string) => void;
+  showConsole: number;
 }) {
   const [panel, setPanel] = useState<Panel>("Body");
-  const [mode, setMode] = useState<"Pretty" | "Raw" | "Preview">("Pretty");
+  useEffect(() => { if (showConsole) setPanel("Tests & logs"); }, [showConsole]);
+  const [mode, setMode] = usePreference("responseMode", "Pretty", ["Pretty", "Raw", "Preview"] as const);
+  const [copyTree, setCopyTree] = useState("");
   const response = output?.response ?? undefined;
   const contentType = response?.headers.find(({ name }) => name.toLowerCase() === "content-type")?.value;
   const parsed = useMemo((): { value: Json; pretty: string } | undefined => {
@@ -122,11 +125,23 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
   const reports = output?.reports ?? [];
   const tests = reports.flatMap((report) => report.tests);
   const hasOutput = !!response || reports.length > 0;
-  const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : [];
+  const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : panel === "Tests & logs" ? ["Tests & logs"] : [];
   if (response) panels.push("Visualize");
   if (output) panels.push("Diagnostics");
   if (requestId !== undefined) panels.push("Examples");
   const failed = tests.filter((test) => !test.passed).length;
+
+  function download() {
+    if (!response || response.truncated || response.binary) return;
+    const url = URL.createObjectURL(new Blob([response.body], { type: "application/octet-stream" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = parsed ? "response.json" : "response.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
 
   return (
     <section className="http-card" aria-label="HTTP response">
@@ -139,9 +154,11 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
           <span>{response.previewBytes.toLocaleString()} B{response.truncated ? " preview" : ""}</span>
           {contentType && <span title={contentType}>{contentType.split(";")[0]}</span>}
           {tests.length > 0 && <span className={failed ? "http-failed" : "http-passed"}>{tests.length - failed}/{tests.length} tests passed</span>}
+          {!response.truncated && !response.binary && !!response.body && <button className="icon-button" type="button"
+            aria-label="Download response body" title="Download response body" onClick={download}><Download size={15} /></button>}
         </div>}
       </div>
-      {!output && panel !== "Examples" && <div className="response-empty" role="status">
+      {!output && panel !== "Examples" && panel !== "Tests & logs" && <div className="response-empty" role="status">
         <Braces size={25} strokeWidth={1.4} aria-hidden="true" />
         <strong>{sending ? "Sending request…" : "No response yet"}</strong>
         {!sending && <span>Send a request to inspect its response. <kbd>Ctrl/⌘ Enter</kbd></span>}
@@ -154,6 +171,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
         workspaceId={workspaceId} requestId={requestId} response={captureAllowed ? response : undefined} />}
       {panel === "Visualize" && response && <ResponseTable response={response} />}
       {panel === "Diagnostics" && output && <RequestDiagnostics output={output} />}
+      {!hasOutput && panel === "Tests & logs" && <p className="http-hint">Send a request with a script that calls <code>console.log()</code> or <code>mc.test()</code>.</p>}
       {hasOutput && <>
           {panel === "Body" && (response ? <>
             {(response.truncated || response.binary) && <p className="http-hint">
@@ -166,7 +184,11 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
                   disabled={item === "Preview" && !parsed} onClick={() => setMode(item)}>{item}</button>)}
             </div>
             {mode === "Preview" && parsed ? <div className="json-tree" aria-label="JSON preview" key={response.body}>
-              <JsonTree value={parsed.value} />
+              <JsonTree value={parsed.value} onCopy={async (text, kind) => {
+                try { await navigator.clipboard.writeText(text); setCopyTree(`Copied JSON ${kind}.`); }
+                catch { setCopyTree("Could not access the clipboard."); }
+              }} />
+              <p className="http-hint" role="status">{copyTree}</p>
             </div> : displayBody ? <SearchableBody key={mode} body={displayBody} syntax={mode === "Pretty" && !!parsed}
               onCapture={response.binary || sending ? undefined : onCapture} /> :
               <p className="http-hint">The response has no body.</p>}

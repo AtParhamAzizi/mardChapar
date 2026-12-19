@@ -7,14 +7,24 @@ const palettes = [
   { value: "light", label: "White Crimson", Icon: Sun },
 ] as const;
 
-export function Settings({ state, busy, setTheme }: {
+export function Settings({ state, busy, setTheme, restoreDrafts, toggleDrafts, shortcuts }: {
   state: Snapshot;
   busy: boolean;
   setTheme: (theme: Theme) => void;
+  restoreDrafts: boolean;
+  toggleDrafts: (on: boolean) => void;
+  shortcuts: () => void;
 }) {
   return (
     <section className="section">
       <div className="section-heading"><div><h1>Settings</h1><p>Preferences for this device.</p></div></div>
+      <div className="setting-card">
+        <h2>Work session</h2>
+        <label className="http-label"><input type="checkbox" checked={restoreDrafts}
+          onChange={(event) => toggleDrafts(event.target.checked)} /> Restore unsaved request drafts</label>
+        <p>Saved tabs reopen automatically. Turning this on also stores unsaved URLs, headers, bodies, and scripts on this device. Use variables for credentials.</p>
+        <button type="button" className="button self-start" onClick={shortcuts}>Keyboard shortcuts</button>
+      </div>
       <div className="setting-card">
         <h2>Appearance</h2>
         <p>Choose a palette for the desktop workspace.</p>

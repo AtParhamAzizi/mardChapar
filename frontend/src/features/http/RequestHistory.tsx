@@ -2,8 +2,8 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import type { HistoryItem } from "./useHttpSessions";
 
-export function RequestHistory({ items, clear }: { items: HistoryItem[]; clear: () => void }) {
-  const [query, setQuery] = useState("");
+export function RequestHistory({ items, clear, initialQuery = "" }: { items: HistoryItem[]; clear: () => void; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
   const matches = items.filter(({ method, label, status }) =>
     `${method} ${label} ${status ?? "No response"}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="section">

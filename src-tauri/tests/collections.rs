@@ -42,6 +42,68 @@ fn collection(name: &str) -> CollectionTarget {
 }
 
 #[tokio::test]
+async fn nested_folders_round_trip_and_reject_missing_parents()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let path = directory.path().join("workspaces.sqlite3");
+    let store = Store::open(&path).await?;
+    let workspace = store.snapshot().await?.active_workspace_id;
+    let root = store
+        .save_request(workspace, input(collection("API")))
+        .await?;
+    let create = |parent: Vec<String>, name: &str| CollectionChange::CreateFolder {
+        id: root.collection_id,
+        parent,
+        name: name.into(),
+    };
+    assert!(
+        store
+            .mutate_collection(workspace, create(vec!["Routes".into()], "Read"))
+            .await
+            .is_err()
+    );
+    store
+        .mutate_collection(workspace, create(vec![], "Routes"))
+        .await?;
+    assert!(
+        store
+            .mutate_collection(workspace, create(vec![], "routes"))
+            .await
+            .is_err()
+    );
+    store
+        .mutate_collection(workspace, create(vec!["Routes".into()], "Read"))
+        .await?;
+    let folder = vec!["Routes".into(), "Read".into()];
+    let mut move_request = input(CollectionTarget::Folder {
+        id: root.collection_id,
+        path: folder.clone(),
+    });
+    move_request.id = Some(root.id);
+    let moved = store.save_request(workspace, move_request).await?;
+    assert_eq!(moved.folder, folder);
+    let document = store
+        .export_collection(workspace, root.collection_id)
+        .await?;
+    assert!(document.contains("mardchapar-collection-v2"));
+    store
+        .mutate_collection(
+            workspace,
+            CollectionChange::Import {
+                name: "API copy".into(),
+                document,
+            },
+        )
+        .await?;
+    drop(store);
+    let store = Store::open(&path).await?;
+    let library = store.list_collections(workspace).await?;
+    assert_eq!(library[1].folders[1], folder);
+    assert_eq!(library[1].requests[0].folder, folder);
+    Ok(())
+}
+
+#[tokio::test]
 async fn collection_json_round_trips_templates_and_keeps_workspace_boundaries()
 -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;

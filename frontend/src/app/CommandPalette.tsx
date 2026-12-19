@@ -1,16 +1,15 @@
 import { Search } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { CollectionDialog } from "../features/http/CollectionDialogs";
-
-export type Command = { label: string; keywords?: string; shortcut?: string; run: () => void };
+import { findCommands, type Command } from "./commandSearch";
 
 export function CommandPalette({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const list = useId();
   const input = useRef<HTMLInputElement>(null);
-  const matches = commands.filter(({ label, keywords }) => query.trim().toLowerCase().split(/\s+/)
-    .every((term) => (label + " " + (keywords ?? "")).toLowerCase().includes(term)));
+  const deferred = useDeferredValue(query);
+  const matches = useMemo(() => findCommands(commands, deferred), [commands, deferred]);
   const selected = Math.min(index, matches.length - 1);
   function run(command: Command) {
     close();
@@ -20,9 +19,13 @@ export function CommandPalette({ commands, close }: { commands: Command[]; close
     <label className="search-field"><Search size={15} aria-hidden="true" />
       <input autoFocus ref={input} role="combobox" aria-label="Search commands" aria-autocomplete="list"
         aria-expanded="true" aria-controls={list} aria-activedescendant={selected < 0 ? undefined : `${list}-${selected}`}
-        placeholder="Go to a view or run a command…" value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
+        placeholder="Find requests, collections, variables, or commands…" value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && matches[selected]) { event.preventDefault(); run(matches[selected]); }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            const command = (deferred === query ? matches : findCommands(commands, query))[Math.max(0, selected)];
+            if (command) run(command);
+          }
           if ((event.key === "ArrowDown" || event.key === "ArrowUp") && matches.length) {
             event.preventDefault();
             const next = (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
@@ -32,12 +35,13 @@ export function CommandPalette({ commands, close }: { commands: Command[]; close
         }} />
     </label>
     <ul className="command-list" id={list} role="listbox" aria-label="Commands">
-      {matches.map((command, position) => <li role="presentation" key={command.label}>
+      {matches.map((command, position) => <li role="presentation" key={command.id ?? command.label}>
         <button type="button" role="option" id={`${list}-${position}`} tabIndex={-1}
           aria-selected={position === selected} onMouseDown={(event) => event.preventDefault()}
-          onClick={() => run(command)}>{command.label}{command.shortcut && <kbd>{command.shortcut}</kbd>}</button>
+          onClick={() => run(command)}><span>{command.label}{command.detail && <small>{command.detail}</small>}</span>
+          {command.shortcut && <kbd>{command.shortcut}</kbd>}</button>
       </li>)}
     </ul>
-    {!matches.length && <p className="result-count" role="status">No matching commands.</p>}
+    {!matches.length && <p className="result-count" role="status">No matches. Try a request name, method, or command.</p>}
   </CollectionDialog>;
 }

@@ -7,11 +7,12 @@ import { environmentNameError, type SessionEnvironment } from "./variableValues"
 
 const maxEnvironments = 16;
 
-export function EnvironmentEditor({ environments, active, overrides, disabled, onChange }: {
+export function EnvironmentEditor({ environments, active, overrides, disabled, onChange, initialQuery }: {
   environments: SessionEnvironment[];
   active: string;
   overrides: Variables;
   disabled: boolean;
+  initialQuery?: string;
   onChange: (environments: SessionEnvironment[], activeEnvironment: string) => void;
 }) {
   const [name, setName] = useState("");
@@ -85,7 +86,8 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
           }
           setNaming(undefined);
         }} />}
-      <SessionVariables key={selected.name} variables={selected.variables} disabled={disabled} environment overrides={overrides}
+      <SessionVariables key={`${selected.name}:${initialQuery ?? ""}`} initialQuery={initialQuery}
+        variables={selected.variables} disabled={disabled} environment overrides={overrides}
         disabledVariables={selected.disabledVariables} onToggle={(key) => {
           const off = selected.disabledVariables ?? [];
           updateSelected({ ...selected, disabledVariables: off.includes(key) ? off.filter((name) => name !== key) : [...off, key] });

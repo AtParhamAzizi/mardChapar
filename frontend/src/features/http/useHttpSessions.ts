@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
-import type { SavedRequest } from "../../services/collections";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadRequest, type RequestLocation, type SavedRequest } from "../../services/collections";
 import { sendHttp, type HttpInput, type HttpOutput } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
 import { enabledEnvironmentValues, type SessionEnvironment } from "./variableValues";
+import { maxRequestTabs, persistRequestSession, readRequestSession } from "./requestSessionStorage";
+export { maxRequestTabs } from "./requestSessionStorage";
 
 export type RequestTab = Pick<HttpInput, "request" | "before" | "after"> & {
   id: number;
@@ -14,6 +16,7 @@ export type RequestTab = Pick<HttpInput, "request" | "before" | "after"> & {
   caFile?: File;
   useSessionCookies?: boolean;
   saved?: SavedRequest;
+  preferredCollection?: RequestLocation;
 };
 
 type Shared = Pick<HttpInput, "variables"> & {
@@ -32,18 +35,52 @@ const emptyTab: RequestTab = {
 const emptyWorkspace: WorkspaceSession = {
   tabs: [emptyTab], active: 0, variables: {}, environments: [], activeEnvironment: "", history: [],
 };
-export const maxRequestTabs = 20;
 
 export function hasDraftEdits(tab: RequestTab) {
   const baseline = tab.saved?.content ?? emptyTab;
   return tab.request !== baseline.request || tab.before !== baseline.before || tab.after !== baseline.after;
 }
 
-export function useHttpSessions() {
+export function useHttpSessions(restoreDrafts: boolean) {
   const [sessions, setSessions] = useState<Record<number, WorkspaceSession>>({});
   const running = useRef(new Map<number, object>());
   const nextTab = useRef(1);
   const nextHistory = useRef(1);
+  const restored = useRef(new Set<number>());
+  const [persistError, setPersistError] = useState(false);
+  const restore = useCallback(async (id: number) => {
+    if (restored.current.has(id)) return;
+    const cached = readRequestSession(id, restoreDrafts);
+    restored.current.add(id);
+    if (!cached) return;
+    const candidates = await Promise.all(cached.tabs.map(async ({ id: tabId, savedId, draft }) => {
+      const saved = savedId === undefined ? undefined : await loadRequest(id, savedId).catch(() => undefined);
+      if (savedId !== undefined && !saved && !draft) return undefined;
+      return { ...emptyTab, ...(draft ?? saved?.content), id: tabId, saved };
+    }));
+    const tabs = candidates.filter((tab): tab is NonNullable<typeof tab> => !!tab);
+    nextTab.current = Math.max(nextTab.current, ...tabs.map(({ id: tabId }) => tabId + 1));
+    if (!restored.current.has(id)) return;
+    if (tabs.length) setSessions((previous) => previous[id] ? previous : { ...previous, [id]: {
+      ...emptyWorkspace, tabs, active: tabs.some(({ id: tabId }) => tabId === cached.active) ? cached.active : tabs[0].id,
+    } });
+  }, [restoreDrafts]);
+  useEffect(() => {
+    function persist() {
+      let failed = false;
+      for (const [id, state] of Object.entries(sessions)) {
+        const tabs = state.tabs.map((tab) => ({
+          id: tab.id, savedId: tab.saved?.id,
+          draft: restoreDrafts && hasDraftEdits(tab) ? { request: tab.request, before: tab.before, after: tab.after } : undefined,
+        })).filter((tab) => tab.savedId !== undefined || tab.draft !== undefined);
+        failed = !persistRequestSession(Number(id), tabs.length ? { active: state.active, tabs } : undefined) || failed;
+      }
+      setPersistError(failed);
+    }
+    const timer = window.setTimeout(persist, 200);
+    window.addEventListener("pagehide", persist);
+    return () => { window.clearTimeout(timer); window.removeEventListener("pagehide", persist); };
+  }, [sessions, restoreDrafts]);
   const workspace = (id: number) => sessions[id] ?? emptyWorkspace;
   const selected = (id: number) => workspace(id).tabs.find((tab) => tab.id === workspace(id).active) ?? emptyTab;
   function change(id: number, map: (previous: WorkspaceSession) => WorkspaceSession) {
@@ -59,18 +96,25 @@ export function useHttpSessions() {
   }
   function forget(id: number) {
     running.current.delete(id);
+    restored.current.delete(id);
+    persistRequestSession(id);
     setSessions((previous) => {
       const next = { ...previous };
       delete next[id];
       return next;
     });
   }
-  function setDraft(id: number, saved?: SavedRequest) {
+  function setDraft(id: number, saved?: SavedRequest, preferredCollection?: RequestLocation) {
     if (running.current.has(id)) return;
-    const { request, before, after } = saved?.content ?? emptyTab;
-    patchTab(id, selected(id).id, {
-      request, before, after, saved, testFile: undefined, caFile: undefined,
-      output: null, responseRequestId: undefined, error: "",
+    const tabId = nextTab.current++;
+    change(id, (state) => {
+      const existing = saved && state.tabs.find((tab) => tab.saved?.id === saved.id);
+      if (existing) return { ...state, active: existing.id };
+      const current = state.tabs.find((tab) => tab.id === state.active);
+      const reusable = current && !current.saved && !current.output && !current.testFile && !current.caFile && !hasDraftEdits(current);
+      const tab = { ...emptyTab, ...(saved?.content ?? {}), id: tabId, saved, preferredCollection };
+      if (reusable) return { ...state, active: tabId, tabs: state.tabs.map((item) => item === current ? tab : item) };
+      return state.tabs.length >= maxRequestTabs ? state : { ...state, tabs: [...state.tabs, tab], active: tabId };
     });
   }
   function addTab(id: number, duplicate: boolean) {
@@ -79,6 +123,7 @@ export function useHttpSessions() {
     const tabId = nextTab.current++;
     const tab = duplicate ? {
       ...emptyTab, id: tabId, request: source.request, before: source.before, after: source.after,
+      preferredCollection: source.saved ? { id: source.saved.collectionId, path: source.saved.folder } : source.preferredCollection,
       testFile: source.testFile, caFile: source.caFile, useSessionCookies: source.useSessionCookies,
     } : { ...emptyTab, id: tabId };
     change(id, (state) => state.tabs.length >= maxRequestTabs ? state :
@@ -99,9 +144,9 @@ export function useHttpSessions() {
       return { ...state, tabs, active: state.active === tabId ? tabs[Math.max(0, index - 1)].id : state.active };
     });
   }
-  function relocate(id: number, requestId: number, collectionId: number) {
+  function relocate(id: number, requestId: number, collectionId: number, folder: string[]) {
     change(id, (state) => ({ ...state, tabs: state.tabs.map((tab) => tab.saved?.id === requestId
-      ? { ...tab, saved: { ...tab.saved, collectionId } } : tab) }));
+      ? { ...tab, saved: { ...tab.saved, collectionId, folder } } : tab) }));
   }
   async function send(id: number) {
     if (running.current.has(id)) return;
@@ -150,6 +195,6 @@ export function useHttpSessions() {
     history: (id: number) => workspace(id).history,
     clearHistory: (id: number) => change(id, (state) => ({ ...state, history: [] })),
     update: (id: number, patch: Partial<HttpSession>) => patchTab(id, selected(id).id, patch),
-    send, forget, setDraft, addTab, selectTab, closeTab, relocate,
+    send, forget, setDraft, addTab, selectTab, closeTab, relocate, restore, persistError,
   };
 }
