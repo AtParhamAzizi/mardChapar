@@ -88,6 +88,8 @@ pub struct HttpInput {
     pub before: String,
     pub after: String,
     pub variables: Variables,
+    #[serde(default)]
+    pub environment_variables: Variables,
     pub file_data: Option<String>,
     pub ca_pem: Option<String>,
     #[serde(default)]
@@ -182,13 +184,21 @@ impl HttpEngine {
         self.cookies.clear(workspace_id);
     }
 
-    pub(crate) async fn run_in_workspace(&self, workspace_id: i64, input: HttpInput) -> HttpOutput {
+    pub(crate) async fn run_in_workspace(
+        &self,
+        workspace_id: i64,
+        mut input: HttpInput,
+    ) -> HttpOutput {
         let mut output = HttpOutput {
-            variables: input.variables,
+            variables: std::mem::take(&mut input.variables),
             ..HttpOutput::default()
         };
         if let Err(error) = validate_variables(&output.variables) {
             output.variables.clear();
+            output.error = Some(error);
+            return output;
+        }
+        if let Err(error) = validate_environment(&input.environment_variables) {
             output.error = Some(error);
             return output;
         }
@@ -197,20 +207,7 @@ impl HttpEngine {
                 Some("Four requests are already running. Try again when one finishes.".into());
             return output;
         };
-        if let Err(error) = self
-            .execute(
-                input.request,
-                input.before,
-                input.after,
-                input.file_data,
-                input.ca_pem,
-                input
-                    .use_session_cookies
-                    .then_some((&self.cookies, workspace_id)),
-                &mut output,
-            )
-            .await
-        {
+        if let Err(error) = self.execute(input, workspace_id, &mut output).await {
             output.error = Some(error);
         }
         output
@@ -218,23 +215,30 @@ impl HttpEngine {
 
     async fn execute(
         &self,
-        request: RequestDraft,
-        before: String,
-        after: String,
-        file_data: Option<String>,
-        ca_pem: Option<String>,
-        cookie_session: Option<(&cookies::SessionCookies, i64)>,
+        input: HttpInput,
+        workspace_id: i64,
         output: &mut HttpOutput,
     ) -> Result<(), String> {
+        let HttpInput {
+            request,
+            before,
+            after,
+            file_data,
+            ca_pem,
+            environment_variables,
+            use_session_cookies,
+            ..
+        } = input;
         if after.len() > scripts::MAX_SCRIPT {
             return Err("Each script must be 64 KiB or smaller.".into());
         }
         if !before.trim().is_empty() {
             output.phase = RequestPhase::BeforeScript;
         }
-        let request = run_before(request, before, output).await?;
+        let request = run_before(request, before, &environment_variables, output).await?;
         output.phase = RequestPhase::Prepare;
-        let prepared = transport::prepare(&request, &output.variables)?;
+        let effective = effective_variables(&environment_variables, &output.variables);
+        let prepared = transport::prepare(&request, &effective)?;
         let client = if let Some(pem) = ca_pem {
             if prepared.url.scheme() != "https" {
                 return Err("A custom CA certificate requires an HTTPS request.".into());
@@ -252,7 +256,7 @@ impl HttpEngine {
                 &client,
                 prepared,
                 file_data,
-                cookie_session,
+                use_session_cookies.then_some((&self.cookies, workspace_id)),
                 &mut output.attempt,
             )
             .await?,
@@ -264,6 +268,7 @@ impl HttpEngine {
                 after,
                 &request,
                 &output.variables,
+                &environment_variables,
                 output.response.as_ref(),
             )
             .await?;
@@ -294,6 +299,7 @@ impl HttpEngine {
         format: SnippetFormat,
     ) -> Result<Snippet, String> {
         validate_variables(&input.variables)?;
+        validate_environment(&input.environment_variables)?;
         let _slot = self
             .slots
             .try_acquire()
@@ -302,7 +308,13 @@ impl HttpEngine {
             variables: input.variables,
             ..HttpOutput::default()
         };
-        let request = run_before(input.request, input.before, &mut output).await?;
+        let request = run_before(
+            input.request,
+            input.before,
+            &input.environment_variables,
+            &mut output,
+        )
+        .await?;
         if matches!(
             request.authorization,
             Authorization::OAuth1 { .. }
@@ -314,7 +326,8 @@ impl HttpEngine {
         ) {
             return Err("This authorization mode runs on Send. Code snippets are unavailable for this request.".into());
         }
-        let prepared = transport::prepare(&request, &output.variables)?;
+        let effective = effective_variables(&input.environment_variables, &output.variables);
+        let prepared = transport::prepare(&request, &effective)?;
         snippets::render(&prepared, format)
     }
 }
@@ -334,6 +347,7 @@ fn client_builder(version: HttpVersion) -> reqwest::ClientBuilder {
 async fn run_before(
     request: RequestDraft,
     before: String,
+    environment: &Variables,
     output: &mut HttpOutput,
 ) -> Result<RequestDraft, String> {
     transport::check_draft_size(&request)?;
@@ -343,7 +357,15 @@ async fn run_before(
     if before.trim().is_empty() {
         return Ok(request);
     }
-    let result = scripts::run(Hook::Before, before, &request, &output.variables, None).await?;
+    let result = scripts::run(
+        Hook::Before,
+        before,
+        &request,
+        &output.variables,
+        environment,
+        None,
+    )
+    .await?;
     output
         .apply_hook(Hook::Before, result)?
         .ok_or_else(|| "Pre-request script returned an invalid request.".into())
@@ -377,6 +399,21 @@ fn validate_variables(variables: &Variables) -> Result<(), String> {
         return Err("Keep session variables below 128 entries and 64 KiB total.".into());
     }
     Ok(())
+}
+
+fn validate_environment(variables: &Variables) -> Result<(), String> {
+    validate_variables(variables)
+        .map_err(|_| "Keep environment variables below 128 entries and 64 KiB total.".into())
+}
+
+fn effective_variables(environment: &Variables, session: &Variables) -> Variables {
+    let mut effective = environment.clone();
+    effective.extend(
+        session
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone())),
+    );
+    effective
 }
 
 fn valid_variable_name(name: &str) -> bool {

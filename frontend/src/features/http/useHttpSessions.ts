@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import type { SavedRequest } from "../../services/collections";
-import { sendHttp, type HttpInput, type HttpOutput } from "../../services/http";
+import { sendHttp, type HttpInput, type HttpOutput, type Variables } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
 
-export type HttpSession = HttpInput & {
+export type SessionEnvironment = { name: string; variables: Variables };
+
+export type HttpSession = Omit<HttpInput, "environmentVariables"> & {
   sending: boolean;
   output: HttpOutput | null;
   responseRequestId?: number;
@@ -12,6 +14,8 @@ export type HttpSession = HttpInput & {
   caFile?: File;
   useSessionCookies?: boolean;
   saved?: SavedRequest;
+  environments: SessionEnvironment[];
+  activeEnvironment: string;
 };
 
 const empty: HttpSession = {
@@ -19,6 +23,8 @@ const empty: HttpSession = {
   before: "",
   after: "",
   variables: {},
+  environments: [],
+  activeEnvironment: "",
   sending: false,
   output: null,
   error: "",
@@ -56,10 +62,11 @@ export function useHttpSessions() {
     if (running.current.has(id)) return;
     const session = sessions[id] ?? empty;
     const { request, before, after, variables, testFile, caFile, useSessionCookies } = session;
+    const environmentVariables = session.environments.find(({ name }) => name === session.activeEnvironment)?.variables;
     running.current.add(id);
     update(id, { sending: true, error: "", output: null, responseRequestId: undefined });
     try {
-      const output = await sendHttp(id, { request, before, after, variables }, { testFile, caFile, useSessionCookies });
+      const output = await sendHttp(id, { request, before, after, variables, environmentVariables }, { testFile, caFile, useSessionCookies });
       if (running.current.has(id)) {
         update(id, { output, variables: output.variables, error: output.error ?? "",
           responseRequestId: output.response && !hasDraftEdits(session) ? session.saved?.id : undefined });

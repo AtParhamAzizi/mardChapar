@@ -39,6 +39,12 @@ mc.setvariable("last_status", mc.response.status);
 
 Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
+### Switch environments
+
+Open **Environments** in the request editor and create a group such as **Local** or **Staging**. Add the same variable name, such as `base_url`, to each group with a different value. Use `{{base_url}}/health` in a request and select an active environment to change targets without editing the request.
+
+Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the session scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
+
 ### Inspect responses
 
 In **Body**, use **Find in body** to search the displayed response preview. Search is case-insensitive and treats punctuation literally. Use **Previous** and **Next**, or **Shift+Enter** and **Enter**, to move between matches. For truncated responses, search covers the visible preview.

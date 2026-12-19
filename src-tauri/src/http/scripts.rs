@@ -28,6 +28,7 @@ impl Hook {
 struct HookInput<'a> {
     request: &'a RequestDraft,
     variables: &'a Variables,
+    environment: &'a Variables,
     response: Option<&'a ResponsePreview>,
 }
 
@@ -45,11 +46,13 @@ pub(super) async fn run(
     source: String,
     request: &RequestDraft,
     variables: &Variables,
+    environment: &Variables,
     response: Option<&ResponsePreview>,
 ) -> Result<HookOutput, String> {
     let data = serde_json::to_string(&HookInput {
         request,
         variables,
+        environment,
         response,
     })
     .map_err(|_| format!("{}: could not encode script input.", hook.label()))?;

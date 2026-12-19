@@ -3,8 +3,9 @@
   const parse = JSON.parse;
   const stringify = JSON.stringify;
   const makeFunction = Function;
-  const { request, variables: inputVariables, response } = parse(input);
+  const { request, variables: inputVariables, environment: inputEnvironment, response } = parse(input);
   const variables = Object.assign(Object.create(null), inputVariables);
+  const environment = Object.assign(Object.create(null), inputEnvironment);
   const logs = [];
   const tests = [];
   const describe = (value) => {
@@ -45,7 +46,7 @@
     response,
     setvariable,
     getvariable(name) {
-      const value = variables[name];
+      const value = variables[name] === undefined ? environment[name] : variables[name];
       return value === undefined ? undefined : parse(stringify(value));
     },
     unsetvariable(name) { delete variables[name]; },

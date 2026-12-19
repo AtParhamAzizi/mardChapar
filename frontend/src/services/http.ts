@@ -32,7 +32,7 @@ export type RequestDraft = {
   authorization: Authorization;
 };
 
-export type HttpInput = { request: RequestDraft; before: string; after: string; variables: Variables };
+export type HttpInput = { request: RequestDraft; before: string; after: string; variables: Variables; environmentVariables?: Variables };
 export type SnippetFormat = "curl" | "python" | "node";
 export type Snippet = { text: string; needsTestFile: boolean };
 

@@ -923,6 +923,55 @@ def verify_response_tools(app, origin):
                "setup failure diagnostics without an HTTP response")
 
 
+def verify_environments(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    app.type('[aria-label="Request URL"]', origin + "/{{env_target}}")
+    app.button("Environments")
+
+    def scroll_to(selector):
+        app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center'}})")
+
+    def add_variable(value):
+        app.type('.http-editor input[maxlength="128"]', "env_target")
+        app.type('.http-editor input[type="password"]', value)
+        app.js("document.querySelector('.http-editor input[type=password]').form.requestSubmit()")
+
+    for name, value in [("Local", "local"), ("Staging", "staging")]:
+        app.type('.http-editor input[maxlength="80"]', name)
+        app.button("Create environment")
+        add_variable(value)
+
+    def expect_path(path):
+        app.button("Send")
+        wait_until(lambda: app.js("""return JSON.parse(document.querySelector('[aria-label="Response body"]')?.textContent || "{}").path""") == path,
+                   f"response for {path}")
+
+    expect_path("/staging")
+    app.js("""
+        const select = document.querySelector('.http-editor select');
+        select.value = 'Local';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    expect_path("/local")
+    app.button("Variables")
+    add_variable("override")
+    expect_path("/override")
+    scroll_to('[aria-label="Remove variable env_target"]')
+    app.click('[aria-label="Remove variable env_target"]')
+    expect_path("/local")
+    app.button("Pre-request")
+    app.type('[aria-label="Pre-request JavaScript"]',
+             'mc.assert(mc.getvariable("env_target") === "local"); mc.setvariable("env_target", "preview");')
+    app.button("Code")
+    app.button("Generate cURL")
+    preview = '[aria-label="cURL command"]'
+    wait_until(lambda: app.find(preview), "environment-aware preview")
+    assert "/preview" in app.js(f"return document.querySelector({json.dumps(preview)}).value")
+    app.button("Variables")
+    assert not app.find('[aria-label="Remove variable env_target"]'), "Preview wrote a session variable"
+
+
 def verify_saved_example(app):
     app.button("Examples")
     app.button("Save response as example")
@@ -1048,6 +1097,7 @@ def run():
                 verify_oauth(app, origin)
                 verify_signing(app, origin)
                 verify_response_tools(app, origin)
+                verify_environments(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

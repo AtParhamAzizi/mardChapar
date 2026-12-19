@@ -4,6 +4,7 @@ import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyM
 import { errorMessage } from "../../services/workspaces";
 import { AuthorizationEditor } from "./AuthorizationEditor";
 import { SessionVariables } from "./SessionVariables";
+import { EnvironmentEditor } from "./EnvironmentEditor";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
@@ -15,7 +16,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
-const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Settings", "Code"] as const;
+const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Environments", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSave, busy }: {
@@ -36,6 +37,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const filePicker = useRef<HTMLInputElement>(null);
   const caPicker = useRef<HTMLInputElement>(null);
   const { request, before, after, variables, sending, testFile, caFile } = session;
+  const environmentVariables = session.environments.find(({ name }) => name === session.activeEnvironment)?.variables;
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = section === "Pre-request";
 
@@ -66,6 +68,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         </div>
       </div>
       <section className="http-card" aria-label="HTTP request">
+        {session.activeEnvironment && <p className="http-hint">Environment: <strong>{session.activeEnvironment}</strong></p>}
         {session.saved && <p className="http-saved-label">
           <strong>{session.saved.name}</strong> · {hasDraftEdits(session) ? "Unsaved edits" : "Saved locally"}
         </p>}
@@ -156,8 +159,10 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         )}
         {section === "Variables" && <SessionVariables variables={variables} disabled={sending}
           onChange={(next) => update({ variables: next })} />}
+        {section === "Environments" && <EnvironmentEditor environments={session.environments} active={session.activeEnvironment}
+          overrides={variables} disabled={sending} onChange={(environments, activeEnvironment) => update({ environments, activeEnvironment })} />}
         {section === "Code" && <>
-          <CodePreview request={request} before={before} variables={variables} disabled={sending} />
+          <CodePreview request={request} before={before} variables={variables} environmentVariables={environmentVariables} disabled={sending} />
           {caFile && <p className="http-hint">Configure CA trust in the tool that runs the snippet. The selected CA file applies to Send.</p>}
           {session.useSessionCookies && <p className="http-hint">Generated code does not include session cookies.</p>}
         </>}
