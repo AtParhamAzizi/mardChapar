@@ -45,6 +45,10 @@ Open **Environments** in the request editor and create a group such as **Local**
 
 Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the session scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
 
+Under **Variables → Variables used in this request**, review where each reference appears and whether it comes from the session, the active environment, or a dynamic default. The list flags missing and empty values without showing their contents, and reflects the draft before pre-request scripts run.
+
+To share an environment offline, select it in **Environments → Share environment**, check the values you want to include, and prepare the JSON. The JSON contains only the selected environment values in plain text; leave credentials unchecked. The recipient can paste it into **Import environment** and review the names before adding it as a new session environment.
+
 In the response **Body**, select text and choose **Save selection as variable** to reuse that text as a session variable. Select just the value you need, excluding surrounding quotes or punctuation.
 
 Use `{{$guid}}` for a UUID, `{{$timestamp}}` for Unix seconds, or `{{$isoTimestamp}}` for a UTC timestamp. These defaults resolve when sending or generating code. Repeated references use the same value within a single preparation, and explicitly defined variables take precedence.

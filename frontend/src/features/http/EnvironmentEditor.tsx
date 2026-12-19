@@ -3,6 +3,8 @@ import type { Variables } from "../../services/http";
 import type { SessionEnvironment } from "./useHttpSessions";
 import { SessionVariables } from "./SessionVariables";
 import { CollectionDialog } from "./CollectionDialogs";
+import { ImportEnvironment, ShareEnvironment } from "./EnvironmentExchange";
+import { environmentNameError } from "./variableValues";
 
 export function EnvironmentEditor({ environments, active, overrides, disabled, onChange }: {
   environments: SessionEnvironment[];
@@ -14,6 +16,8 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState(false);
+  const [exchange, setExchange] = useState<"share" | "import">();
+  const [imported, setImported] = useState("");
   const selected = environments.find((item) => item.name === active);
   return <div className="http-editor">
     <p className="http-hint">Group values for targets such as local and staging. Environments stay in this workspace until the app closes.</p>
@@ -27,12 +31,10 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
     <form className="http-editor" onSubmit={(event) => {
       event.preventDefault();
       if (disabled || environments.length >= 16) return;
-      const trimmed = name.trim();
-      if (!trimmed || /\p{Cc}/u.test(trimmed)) {
-        setError("Enter an environment name without control characters.");
-      } else if (environments.some((item) => item.name.toLowerCase() === trimmed.toLowerCase())) {
-        setError("An environment already uses this name.");
-      } else {
+      const invalid = environmentNameError(name, environments.map((item) => item.name));
+      if (invalid) setError(invalid);
+      else {
+        const trimmed = name.trim();
         onChange([...environments, { name: trimmed, variables: {} }], trimmed);
         setName("");
         setError("");
@@ -46,6 +48,20 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
       {environments.length >= 16 && <p className="http-hint">This workspace can have up to 16 session environments.</p>}
       <button className="button self-start" disabled={disabled || environments.length >= 16}>Create environment</button>
     </form>
+    <div className="http-workbench-actions">
+      <button className="button" type="button" disabled={disabled || environments.length >= 16}
+        onClick={() => { setImported(""); setExchange("import"); }}>Import environment</button>
+      <button className="button" type="button" disabled={disabled || !selected || !Object.keys(selected.variables).length}
+        onClick={() => { setImported(""); setExchange("share"); }}>Share environment</button>
+    </div>
+    {imported && <p className="http-hint" role="status">Imported {imported}.</p>}
+    {exchange === "share" && selected && <ShareEnvironment environment={selected} onClose={() => setExchange(undefined)} />}
+    {exchange === "import" && <ImportEnvironment names={environments.map((item) => item.name)}
+      onClose={() => setExchange(undefined)} onImport={(environment) => {
+        onChange([...environments, environment], active);
+        setExchange(undefined);
+        setImported(environment.name);
+      }} />}
     {selected && <>
       <SessionVariables key={selected.name} variables={selected.variables} disabled={disabled} environment overrides={overrides}
         onChange={(variables) => onChange(environments.map((item) => item === selected ? { ...item, variables } : item), active)} />

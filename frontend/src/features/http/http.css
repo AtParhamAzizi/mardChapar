@@ -76,6 +76,12 @@ textarea.http-code { min-height: 132px; width: 100%; resize: vertical; }
 .http-failed { color: var(--danger); }
 .http-variables { display: flex; gap: 6px; flex-wrap: wrap; }
 .http-variables li { background: var(--accent-bg); color: var(--accent); padding: 4px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+.http-variable-review { display: grid; gap: 4px; font-size: 0.85rem; }
+.http-variable-review li { display: flex; flex-wrap: wrap; gap: 4px 12px; border-bottom: 1px solid var(--line); padding: 4px 0; overflow-wrap: anywhere; }
+.http-variable-review strong { margin-inline-start: auto; }
+.http-variable-pane summary { cursor: pointer; font-weight: 600; }
+.http-variable-pane[open] > :not(summary) { margin-block-start: 6px; }
+.http-exchange-option { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
   .http-send { flex-wrap: wrap; }

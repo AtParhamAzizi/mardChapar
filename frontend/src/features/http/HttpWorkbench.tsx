@@ -6,6 +6,7 @@ import { AuthorizationEditor } from "./AuthorizationEditor";
 import { SessionVariables } from "./SessionVariables";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { VariableCapture } from "./VariableCapture";
+import { inspectRequestVariables } from "./requestVariables";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
@@ -19,6 +20,22 @@ const bodyModes: [BodyMode, string][] = [
 ];
 const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Environments", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
+
+function RequestVariableList({ request, variables, environment }: {
+  request: RequestDraft;
+  variables: HttpSession["variables"];
+  environment?: HttpSession["variables"];
+}) {
+  const references = inspectRequestVariables(request, variables, environment);
+  return <details className="http-editor http-variable-pane" aria-label="Request variables">
+    <summary>Variables used in this request ({references.length})</summary>
+    <p className="http-hint">Sources reflect the draft before pre-request scripts run.</p>
+    {references.length ? <ul className="http-variable-review">{references.map(({ name, fields, source, overrides, issue }) =>
+      <li key={name}><code>{name}</code><span>{fields.join(", ")}</span>
+        <strong>{source}{overrides ? " · Overrides environment" : ""}{issue ? ` · ${issue}` : ""}</strong></li>,
+    )}</ul> : <p className="http-hint">This draft has no variable references.</p>}
+  </details>;
+}
 
 export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSave, busy }: {
   workspaceId: number;
@@ -160,8 +177,10 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
             </button>}
           </div>
         )}
-        {section === "Variables" && <SessionVariables variables={variables} disabled={sending}
-          onChange={(next) => update({ variables: next })} />}
+        {section === "Variables" && <div className="http-editor">
+          <RequestVariableList request={request} variables={variables} environment={environmentVariables} />
+          <SessionVariables variables={variables} disabled={sending} onChange={(next) => update({ variables: next })} />
+        </div>}
         {section === "Environments" && <EnvironmentEditor environments={session.environments} active={session.activeEnvironment}
           overrides={variables} disabled={sending} onChange={(environments, activeEnvironment) => update({ environments, activeEnvironment })} />}
         {section === "Code" && <>

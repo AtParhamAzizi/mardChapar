@@ -970,6 +970,34 @@ def verify_environments(app, origin):
     assert "/preview" in app.js(f"return document.querySelector({json.dumps(preview)}).value")
     app.button("Variables")
     assert not app.find('[aria-label="Remove variable env_target"]'), "Preview wrote a session variable"
+    app.click('[aria-label="Request variables"] summary')
+    assert "Active environment" in app.js("""return document.querySelector('[aria-label="Request variables"] ul').innerText""")
+    app.button("Pre-request")
+    app.type('[aria-label="Pre-request JavaScript"]', "mc.assert(true);", clear=True)
+    app.button("Environments")
+    app.type('.http-editor input[maxlength="128"]', "private_value")
+    app.type('.http-editor input[type="password"]', "omit-this-value")
+    app.js("document.querySelector('.http-editor input[type=password]').form.requestSubmit()")
+    app.button("Share environment")
+    assert not app.js("return [...document.querySelectorAll('dialog input')].some(input => input.checked)")
+    app.click("dialog input[type=checkbox]")
+    app.button("Prepare JSON", "//dialog")
+    payload = app.js("return document.querySelector('dialog textarea').value")
+    assert json.loads(payload)["variables"] == {"env_target": "local"}
+    app.button("Close", "//dialog")
+    app.button("Import environment")
+    app.type("dialog textarea", payload)
+    app.button("Review JSON", "//dialog")
+    app.type("dialog input", "Imported local", clear=True)
+    app.button("Add environment", "//dialog")
+    assert app.js("return document.querySelector('.http-editor select').value") == "Local"
+    app.js("""
+        const select = document.querySelector('.http-editor select');
+        select.value = 'Imported local';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type('[aria-label="Request URL"]', origin + "/imported/{{env_target}}", clear=True)
+    expect_path("/imported/local")
 
 
 def verify_variable_capture(app, origin):

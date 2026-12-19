@@ -1,5 +1,15 @@
 export const articles = [
   {
+    title: "Inspect request variables and share an environment",
+    summary: "Find missing variables and exchange selected environment values offline.",
+    steps: [
+      "Open Variables and look under Variables used in this request. Each entry lists its request fields and where its current value comes from. Missing and empty values are marked.",
+      "To share values, select the environment in Environments, choose Share environment, and check only the variables you want to include. Prepare the JSON and copy it. The selected values are in plain text.",
+      "Paste the JSON into Import environment, review the variable names, and add it as a new session environment. Select it when you are ready to use it.",
+    ],
+    example: "Share base_url and leave api_token unchecked. The recipient can set their own token in Variables.",
+  },
+  {
     title: "Capture response text and use dynamic variables",
     summary: "Save part of a response, or generate a request ID and timestamp.",
     steps: [
