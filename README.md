@@ -39,6 +39,12 @@ mc.setvariable("last_status", mc.response.status);
 
 Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Unsaved edits, variable values, responses, and test results clear on exit. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
+### Inspect responses
+
+In **Body**, use **Find in body** to search the displayed response preview. Search is case-insensitive and treats punctuation literally. Use **Previous** and **Next**, or **Shift+Enter** and **Enter**, to move between matches. For truncated responses, search covers the visible preview.
+
+Open **Cookies** to see each `Set-Cookie` header as a name, value, and attributes. Cookies with the same name appear separately. The app does not store them in a cookie jar or attach them to future requests.
+
 ### URL and path parameters
 
 Enter a host and path such as `localhost:8080/customers/:id`. mardChapar uses HTTP when you omit the scheme; enter `https://` explicitly for TLS.

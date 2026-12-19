@@ -120,6 +120,15 @@ class EchoHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/oauth/"):
             self.oauth(body)
             return
+        if self.path == "/response-tools":
+            data = json.dumps({"message": "a+b A+B axb", "sentCookie": self.headers.get("Cookie")}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Set-Cookie", "demo=one==; Path=/; HttpOnly")
+            self.send_header("Set-Cookie", "demo=two; Path=/settings; Expires=Wed, 21 Oct 2037 07:28:00 GMT")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.startswith("/signing/"):
             mode = urlsplit(self.path).path.rsplit("/", 1)[-1]
             if mode == "hawk":
@@ -848,6 +857,36 @@ def verify_signing(app, origin):
             wait_until(matches_response, f"verified {mode} signature")
 
 
+def verify_response_tools(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    app.type('[aria-label="Request URL"]', origin + "/response-tools")
+    app.button("Send")
+    wait_until(lambda: app.find('[aria-label="Response body"]'), "searchable response")
+    app.type('[aria-label="Search response body"]', "a+b")
+    active = "return document.querySelector('[aria-label=\"Response body\"] mark')?.textContent"
+    assert app.js(active) == "a+b"
+    assert app.js("return document.querySelector('.http-response-search [role=status]').textContent") == "1 of 2 matches"
+    app.button("Next")
+    assert app.js(active) == "A+B"
+    app.button("Previous")
+    assert app.js(active) == "a+b"
+    app.type('[aria-label="Search response body"]', "not found", clear=True)
+    assert app.js("return document.querySelector('.http-response-search [role=status]').textContent") == "No matches"
+    app.button("Cookies")
+    rows = app.js("""
+        return Array.from(document.querySelectorAll('[aria-label="Response cookies"] > div'),
+                          row => [row.querySelector('dt').textContent, row.querySelector('dd').firstChild.textContent,
+                                  row.querySelector('small').textContent]);
+    """)
+    assert rows == [["demo", "one==", "Path=/; HttpOnly"],
+                    ["demo", "two", "Path=/settings; Expires=Wed, 21 Oct 2037 07:28:00 GMT"]]
+    app.button("Send")
+    wait_until(lambda: app.find('[aria-label="Response cookies"]'), "cookies in second response")
+    app.button("Body", "//div[@aria-label='Response sections']")
+    assert json.loads(app.js("""return document.querySelector('[aria-label="Response body"]').textContent"""))["sentCookie"] is None
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -954,13 +993,14 @@ def run():
                 verify_digest(app, origin)
                 verify_oauth(app, origin)
                 verify_signing(app, origin)
+                verify_response_tools(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP settings, JavaScript, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
+    print("PASS: HTTP settings, JavaScript, response search and cookies, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide and theme.")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,15 @@
 export const articles = [
   {
+    title: "Search a response and inspect its cookies",
+    summary: "Find text in the response preview and see what cookies the server sent.",
+    steps: [
+      "Send a request and open Body in the Response panel. Enter the text to find in Find in body.",
+      "Use Previous and Next to move between matches. Search covers the displayed preview, even if the response was truncated.",
+      "Open Cookies to see each Set-Cookie header with its value and attributes. These cookies are not reused on later requests.",
+    ],
+    example: "Search for a+b to match A+B without matching axb.",
+  },
+  {
     title: "Discover services in the local API catalog",
     summary: "Search saved collections by name and see how many request templates each contains.",
     steps: [

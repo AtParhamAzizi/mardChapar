@@ -1,14 +1,72 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { HttpOutput } from "../../services/http";
 
-type Panel = "Body" | "Headers" | "Tests & logs";
-const panels: Panel[] = ["Body", "Headers", "Tests & logs"];
+type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs";
+const panels: Panel[] = ["Body", "Headers", "Cookies", "Tests & logs"];
+const searchLimit = 2000;
+
+function SearchableBody({ body }: { body: string }) {
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const preview = useRef<HTMLPreElement>(null);
+  const highlight = useRef<HTMLElement>(null);
+  const { matches, capped } = useMemo(() => {
+    const matches: { start: number; end: number }[] = [];
+    if (query) {
+      const literal = query.replace(/[.*+?^$\{\}()|[\]\\]/g, "\\$&");
+      for (const match of body.matchAll(new RegExp(literal, "giu"))) {
+        if (matches.length === searchLimit) return { matches, capped: true };
+        matches.push({ start: match.index, end: match.index + match[0].length });
+      }
+    }
+    return { matches, capped: false };
+  }, [body, query]);
+  const activeIndex = Math.min(index, matches.length - 1);
+  const active = matches[activeIndex];
+
+  useEffect(() => {
+    const target = highlight.current;
+    const container = preview.current;
+    if (!target || !container) return;
+    const bounds = container.getBoundingClientRect();
+    const match = target.getBoundingClientRect();
+    if (match.top < bounds.top || match.bottom > bounds.top + container.clientHeight) {
+      container.scrollTop += match.top - bounds.top - container.clientHeight / 2;
+    }
+    if (match.left < bounds.left || match.right > bounds.left + container.clientWidth) {
+      container.scrollLeft += match.left - bounds.left - container.clientWidth / 2;
+    }
+  }, [body, active]);
+
+  const move = (direction: number) => {
+    if (matches.length) setIndex((activeIndex + direction + matches.length) % matches.length);
+  };
+  return <>
+    <div className="http-response-search">
+      <input type="search" className="http-input" aria-label="Search response body" placeholder="Find in body"
+        maxLength={256} value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+          if (event.key === "Escape") { setQuery(""); setIndex(0); }
+        }} />
+      <button className="button" type="button" disabled={!matches.length} onClick={() => move(-1)}>Previous</button>
+      <button className="button" type="button" disabled={!matches.length} onClick={() => move(1)}>Next</button>
+      <span className="http-hint" role="status">{query && (active ?
+        (activeIndex + 1).toLocaleString() + " of " + matches.length.toLocaleString() + (capped ? "+ matches" : " matches") :
+        "No matches")}</span>
+    </div>
+    <pre className="http-code http-preview" aria-label="Response body" tabIndex={0} ref={preview}>
+      {active ? <>{body.slice(0, active.start)}<mark ref={highlight}>{body.slice(active.start, active.end)}</mark>{body.slice(active.end)}</> : body}
+    </pre>
+  </>;
+}
 
 export function ResponseInspector({ output, sending }: { output: HttpOutput | null; sending: boolean }) {
   const [panel, setPanel] = useState<Panel>("Body");
   const [raw, setRaw] = useState(false);
   const response = output?.response;
   const isJson = response?.headers.some(({ name, value }) => name === "content-type" && value.includes("json"));
+  const cookies = response?.headers.filter(({ name }) => name === "set-cookie") ?? [];
   const displayBody = useMemo(() => {
     if (!response || raw || !isJson || response.binary || response.truncated) return response?.body;
     try { return JSON.stringify(JSON.parse(response.body), null, 2); } catch { return response.body; }
@@ -42,7 +100,7 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
             </p>}
             {isJson && !response.truncated && !response.binary &&
               <label className="http-raw"><input type="checkbox" checked={raw} onChange={(event) => setRaw(event.target.checked)} /> Raw JSON</label>}
-            {displayBody ? <pre className="http-code http-preview" aria-label="Response body" tabIndex={0}>{displayBody}</pre> :
+            {displayBody ? <SearchableBody body={displayBody} /> :
               <p className="http-hint">The response has no body.</p>}
           </> : <p className="http-hint">No HTTP response was received.</p>)}
           {panel === "Headers" && (response?.headers.length ? (
@@ -51,6 +109,21 @@ export function ResponseInspector({ output, sending }: { output: HttpOutput | nu
                 <div key={index}><dt>{name}</dt><dd>{value}</dd></div>)}
             </dl>
           ) : <p className="http-hint">No response headers.</p>)}
+          {panel === "Cookies" && (cookies.length ? <>
+            <p className="http-hint">Cookies sent by the server in this response. They aren’t stored or reused.</p>
+            <dl className="http-headers" aria-label="Response cookies">
+              {cookies.map(({ value }, index) => {
+                const [pair, ...attributes] = value.split(";").map((part) => part.trim());
+                const equals = pair.indexOf("=");
+                return <div key={index}>
+                  <dt>{equals > 0 ? pair.slice(0, equals).trim() : "Set-Cookie"}</dt>
+                  <dd>{equals > 0 ? pair.slice(equals + 1) || "(empty value)" : pair}
+                    {attributes.some(Boolean) && <small className="http-cookie-attributes">{attributes.filter(Boolean).join("; ")}</small>}
+                  </dd>
+                </div>;
+              })}
+            </dl>
+          </> : <p className="http-hint">No Set-Cookie headers in this response.</p>)}
           {panel === "Tests & logs" && (output.reports.length ? (
             <div className="http-reports">
               {output.reports.map(({ stage, logs, tests: stageTests }) => (
