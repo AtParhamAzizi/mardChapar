@@ -92,6 +92,16 @@ textarea.http-code { min-height: 132px; width: 100%; resize: vertical; }
 .code-input { position: relative; display: block; color: var(--text); caret-color: var(--text); background: transparent; outline: none; }
 .code-input[data-highlight="true"] { color: transparent; }
 .code-input::selection { color: var(--text); background: var(--accent-bg); }
+.code-intellisense { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; width: min(364px, calc(100% - 8px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: .76rem/1.45 var(--mono); }
+.code-intellisense[data-hover] { pointer-events: none; }
+.code-completions { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.code-completion { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; padding: 2px 8px; cursor: pointer; }
+.code-completion[aria-selected="true"] { box-shadow: inset 2px 0 var(--accent); background: var(--accent-bg); }
+.code-completion-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-completion-kind { flex: none; color: var(--muted); font-size: .69rem; }
+.code-completion-detail { min-height: 0; overflow: auto; padding: 4px 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.code-completions + .code-completion-detail { flex: 0 0 auto; max-height: 52px; border-top: 1px solid var(--line); }
+.code-completion-detail span { display: block; color: var(--muted); }
 .token-key { color: var(--text); }
 .token-string { color: var(--accent); }
 .token-number, .token-literal { color: var(--muted); font-style: italic; }

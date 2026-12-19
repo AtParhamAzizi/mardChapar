@@ -38,6 +38,8 @@ mc.setHeader("Accept", "application/json");
 
 Pre-request scripts can edit `mc.request` before the app resolves `{{name}}` in the URL, query, headers and body. In **Post-response**, use `mc.response.status`, `mc.response.header("Content-Type")`, or `mc.response.json()` for a complete JSON response.
 
+In Scripts, type `mc.` or press **Ctrl+Space** (**Cmd+Space** also works where the OS leaves it available) for JavaScript completions. Use the arrow keys to select an item, **Enter** or **Tab** to insert it, and **Escape** to dismiss. Hover over a symbol to see its type and available documentation. Type `{{` in a script or text body to insert a request template reference from the session, the active environment, or the dynamic defaults. These references are expanded in request fields; use `mc.getvariable(name)` to read a variable directly in JavaScript.
+
 ```js
 mc.test("Status is OK", () => mc.response.status === 200);
 mc.setvariable("last_status", mc.response.status);

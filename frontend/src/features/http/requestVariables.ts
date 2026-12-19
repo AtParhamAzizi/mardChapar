@@ -1,6 +1,6 @@
 import type { Authorization, RequestDraft, Variables } from "../../services/http";
 
-const dynamic = new Set(["$guid", "$timestamp", "$isoTimestamp"]);
+export const dynamicVariables = new Map([["$guid", "string"], ["$timestamp", "number"], ["$isoTimestamp", "string"]]);
 
 function credentialNames(auth: Authorization): string[] {
   switch (auth.kind) {
@@ -45,7 +45,7 @@ export function inspectRequestVariables(request: RequestDraft, session: Variable
   return Array.from(references, ([name, fields]) => {
     const inSession = Object.hasOwn(session, name);
     const inEnvironment = Object.hasOwn(environment, name);
-    const source = inSession ? "Session" : inEnvironment ? "Active environment" : dynamic.has(name) ? "Dynamic" : "Missing";
+    const source = inSession ? "Session" : inEnvironment ? "Active environment" : dynamicVariables.has(name) ? "Dynamic" : "Missing";
     const value = inSession ? session[name] : inEnvironment ? environment[name] : undefined;
     const issue = fields.has("Authorization") && (value !== undefined ? typeof value !== "string" : name === "$timestamp")
       ? "Authorization needs text" : value === "" ? "Empty value" : "";

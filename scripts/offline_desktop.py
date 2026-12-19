@@ -92,7 +92,8 @@ class Desktop:
         prefix = f'{self.path}/element/{element[ELEMENT]}'
         if clear:
             request("POST", prefix + "/clear", {})
-        request("POST", prefix + "/value", {"text": text, "value": list(text)})
+        if text:
+            request("POST", prefix + "/value", {"text": text, "value": list(text)})
 
     def js(self, script):
         return request("POST", self.path + "/execute/sync", {"script": script, "args": []})
@@ -107,6 +108,60 @@ class Desktop:
         self.click(".sidebar-new")
         self.type("dialog input", name)
         self.button("Create workspace", "//dialog")
+
+
+def verify_intellisense(app):
+    app.script_stage("Pre-request")
+    editor = 'textarea[aria-label="Pre-request JavaScript"]'
+    options = '[role="listbox"][aria-label="Completions"]'
+
+    def listed():
+        return app.js(f"return Array.from(document.querySelectorAll('{options} .code-completion-name'), item => item.textContent)")
+
+    def selected():
+        return app.js(f"""return document.querySelector('{options} [aria-selected="true"] .code-completion-name')?.textContent""")
+
+    app.type(editor, "mc.", clear=True)
+    wait_until(lambda: "setHeader" in listed(), "pre-request JavaScript completions")
+    assert "environment" not in listed()
+    first = selected()
+    app.type(editor, "\ue015")
+    wait_until(lambda: selected() != first, "keyboard completion selection")
+    app.type(editor, "\ue013")
+    wait_until(lambda: selected() == first, "reverse keyboard completion selection")
+    app.type(editor, "\ue00c")
+    wait_until(lambda: not listed(), "dismissed completion list")
+    app.js(f"""document.querySelector('{editor}').dispatchEvent(
+        new KeyboardEvent('keydown', {{code:'Space', key:' ', ctrlKey:true, bubbles:true, cancelable:true}}))""")
+    wait_until(lambda: "setHeader" in listed(), "manually opened completion list")
+    app.type(editor, "setvaria")
+    wait_until(lambda: listed() == ["setvariable"], "filtered method completion")
+    app.type(editor, "\ue003")
+    wait_until(lambda: listed() == ["setvariable"], "updated completion after Backspace")
+    app.type(editor, "\ue007")
+    assert app.js(f"""const editor = document.querySelector('{editor}');
+        return [editor.value, editor.selectionStart, editor.selectionEnd];""") == ["mc.setvariable", 14, 14]
+    app.type(editor, 'mc.request.url = "{{', clear=True)
+    wait_until(lambda: "$timestamp" in listed(), "dynamic request template completion")
+    app.type(editor, "$time")
+    wait_until(lambda: listed() == ["$timestamp"], "filtered dynamic completion")
+    app.type(editor, "\ue004")
+    assert app.js(f"return document.querySelector('{editor}').value") == 'mc.request.url = "{{$timestamp}}'
+    app.type(editor, "mc.setvariable", clear=True)
+    wait_until(lambda: listed() == ["setvariable"], "completion before hover")
+    app.type(editor, "\ue00c")
+    app.js(f"""const editor = document.querySelector('{editor}');
+        const box = editor.getBoundingClientRect();
+        editor.dispatchEvent(new MouseEvent('mousemove', {{bubbles:true, clientX:box.left+55, clientY:box.top+17}}));""")
+    wait_until(lambda: app.js("return document.querySelector('.code-completion-detail[role=tooltip]')?.textContent?.includes('workspace session')"),
+               "runtime method hover documentation")
+    app.type(editor, "", clear=True)
+    app.script_stage("Post-response")
+    post = 'textarea[aria-label="Post-response JavaScript"]'
+    app.type(post, "mc.response.", clear=True)
+    wait_until(lambda: "json" in listed() and "status" in listed(), "post-response nested completions")
+    assert "setHeader" not in listed()
+    app.type(post, "", clear=True)
 
 
 class EchoHandler(BaseHTTPRequestHandler):
@@ -1025,6 +1080,7 @@ def verify_environments(app, origin):
         select.dispatchEvent(new Event('change', { bubbles: true }));
     """)
     assert app.js(f"return document.querySelector({json.dumps(toggle)}).checked") is False
+
     scroll_to(toggle)
     app.click(toggle)
     app.type('[aria-label="Request URL"]', origin + "/copied/{{env_target}}", clear=True)
@@ -1035,6 +1091,22 @@ def verify_environments(app, origin):
         select.dispatchEvent(new Event('change', { bubbles: true }));
     """)
     assert app.js(f"return document.querySelector({json.dumps(toggle)}).checked") is False
+
+    app.script_stage("Pre-request")
+    editor = 'textarea[aria-label="Pre-request JavaScript"]'
+    app.type(editor, '{{env_target', clear=True)
+    assert not app.find('.code-completion-name'), "Disabled variable appeared in completions"
+    app.button("Environments", "//*[@aria-label='HTTP request']")
+    scroll_to(toggle)
+    app.click(toggle)
+    app.script_stage("Pre-request")
+    app.type(editor, '{{env_target', clear=True)
+    wait_until(lambda: app.js("return document.querySelector('.code-completion-kind')?.textContent") == "Active environment",
+               "completion from the enabled environment")
+    app.type(editor, 'mc.assert(true);', clear=True)
+    app.button("Environments", "//*[@aria-label='HTTP request']")
+    scroll_to(toggle)
+    app.click(toggle)
 
 
 def verify_variable_capture(app, origin):
@@ -1312,6 +1384,7 @@ def run():
                 verify_environments(app, origin)
                 verify_variable_capture(app, origin)
                 verify_instrument_workbench(app, origin)
+                verify_intellisense(app)
                 verify_collection_moves(app)
 
             with sqlite3.connect(path) as db:

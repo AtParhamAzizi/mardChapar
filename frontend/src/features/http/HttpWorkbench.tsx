@@ -13,6 +13,7 @@ import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
 import { CodeEditor } from "./CodeEditor";
+import { indexVariables } from "./autocomplete/variables";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 
@@ -66,6 +67,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const { request, before, after, variables, sending, testFile, caFile } = session;
   const activeEnvironment = session.environments.find(({ name }) => name === session.activeEnvironment);
   const environmentVariables = useMemo(() => enabledEnvironmentValues(activeEnvironment), [activeEnvironment]);
+  const completionVariables = useMemo(() => indexVariables(variables, environmentVariables), [variables, environmentVariables]);
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = script === "Pre-request";
 
@@ -168,10 +170,11 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
               </div>
               {fileError && <p className="error" role="alert">{fileError}</p>}
               <p className="http-file-name" role="status">{testFile ? <>{testFile.name} · {testFile.size.toLocaleString()} bytes</> : "No test file selected."}</p>
-            </> : request.bodyMode !== "none" && <textarea className="http-input http-code" aria-label="Request body"
-              value={request.body} onChange={(event) => patchRequest({ body: event.target.value })}
+            </> : request.bodyMode !== "none" && <CodeEditor label="Request body"
+              value={request.body} edit={(body) => patchRequest({ body })}
               placeholder={request.bodyMode === "form" ? "name=value&enabled=true" : "Enter request body"}
-              spellCheck={false} disabled={sending} />}
+              stage={request.bodyMode === "javascript" ? "body" : undefined}
+              variables={completionVariables} disabled={sending} />}
           </div>
         )}
         {section === "Scripts" && (
@@ -187,6 +190,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
           <CodeEditor key={script} label={`${script} JavaScript`}
               value={isBefore ? before : after} edit={(value) => update(isBefore ? { before: value } : { after: value })}
               placeholder={isBefore ? 'mc.setvariable("name", "Ada");' : 'mc.test("Status is 200", () => mc.response.status === 200);'}
+              stage={isBefore ? "before" : "after"} variables={completionVariables}
               maxLength={65536} disabled={sending} />
             {!isBefore && <button className="button self-start" type="button"
               disabled={sending || after.includes(statusTest) || after.length + statusTest.length + 2 > 65536}
