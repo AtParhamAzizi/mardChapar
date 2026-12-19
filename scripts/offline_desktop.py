@@ -122,7 +122,14 @@ class EchoHandler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/signing/"):
             mode = urlsplit(self.path).path.rsplit("/", 1)[-1]
-            allowed = self.verify_hawk(body) if mode == "hawk" else self.verify_sigv4(body)
+            if mode == "hawk":
+                allowed = self.verify_hawk(body)
+            elif mode == "edgegrid":
+                allowed = self.verify_edgegrid(body)
+            elif mode == "asap":
+                allowed = self.verify_asap()
+            else:
+                allowed = self.verify_sigv4(body)
             data = json.dumps({"verified": mode if allowed else None}).encode()
             self.send_response(200 if allowed else 401)
             self.send_header("Content-Type", "application/json")
@@ -144,6 +151,46 @@ class EchoHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def verify_edgegrid(self, body):
+        auth = self.headers.get("Authorization", "")
+        prefix, separator, signature = auth.partition("signature=")
+        if not separator or not prefix.startswith("EG1-HMAC-SHA256 "):
+            return False
+        fields = dict(field.split("=", 1) for field in prefix.split(" ", 1)[1].rstrip(";").split(";"))
+        if (fields.get("client_token"), fields.get("access_token")) != ("demo-client", "demo-access"):
+            return False
+        time.strptime(fields["timestamp"], "%Y%m%dT%H:%M:%S+0000")
+        digest = base64.b64encode(hashlib.sha256(body[:131072]).digest()).decode()
+        canonical = "\t".join([self.command, "http", self.headers["Host"], self.path, "", digest, prefix])
+        key = base64.b64encode(hmac.digest(b"demo-edge-secret", fields["timestamp"].encode(), "sha256"))
+        expected = base64.b64encode(hmac.digest(key, canonical.encode(), "sha256")).decode()
+        return hmac.compare_digest(signature, expected)
+
+    def verify_asap(self):
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            return False
+        header, payload, signature = auth.removeprefix("Bearer ").split(".")
+
+        def decode(segment):
+            return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+        if json.loads(decode(header)) != {"alg": "RS256", "typ": "JWT", "kid": "test-key"}:
+            return False
+        claims = json.loads(decode(payload))
+        if (claims["iss"], claims["aud"], claims["sub"]) != ("test-issuer", "test-api", "test-issuer"):
+            return False
+        if abs(claims["iat"] - time.time()) > 30 or claims["exp"] - claims["iat"] != 3600 or not claims["jti"]:
+            return False
+        with TemporaryDirectory() as directory:
+            signature_path = Path(directory, "signature")
+            signature_path.write_bytes(decode(signature))
+            result = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-verify", self.asap_public_key, "-signature", signature_path],
+                input=f"{header}.{payload}".encode(), capture_output=True,
+            )
+        return result.returncode == 0
 
     def verify_hawk(self, body):
         auth = self.headers.get("Authorization", "")
@@ -763,6 +810,42 @@ def verify_signing(app, origin):
             return data and json.loads(data) == {"verified": expected}
 
         wait_until(matches_response, f"verified {mode} signature")
+
+    with TemporaryDirectory() as directory:
+        private_key = Path(directory, "private.pem")
+        public_key = Path(directory, "public.pem")
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                        "-out", private_key], check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", private_key, "-pubout", "-out", public_key],
+                       check=True, capture_output=True)
+        der = subprocess.check_output(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", private_key,
+                                       "-outform", "DER"])
+        EchoHandler.asap_public_key = public_key
+        app.button("Variables")
+        for name, value in {"edge-access": "demo-access", "edge-client": "demo-client",
+                            "edge-secret": "demo-edge-secret", "asap-key": base64.b64encode(der).decode()}.items():
+            app.type('.http-editor input:not([type="password"])', name)
+            app.js(f"""
+                const input = document.querySelector('.http-editor input[type="password"]');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, {json.dumps(value)});
+                input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+            """)
+            app.button("Set variable")
+        app.button("Authorization")
+        for mode, expected, fields in [
+            ("edgeGrid", "edgegrid", ("edge-access", "edge-client", "edge-secret")),
+            ("atlassianAsap", "asap", ("asap-key", "test-issuer", "test-api", "test-key")),
+        ]:
+            app.js(f"""
+                const auth = document.querySelector('.http-editor select');
+                auth.value = {json.dumps(mode)};
+                auth.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            """)
+            for index, value in enumerate(fields, 2):
+                app.type(f".http-editor label:nth-of-type({index}) input", value)
+            app.type(url, origin + f"/signing/{expected}?name=a%2Bb", clear=True)
+            app.button("Send")
+            wait_until(matches_response, f"verified {mode} signature")
 
 
 def verify_collection_management(app):

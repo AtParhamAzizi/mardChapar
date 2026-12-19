@@ -71,6 +71,12 @@ For **API Key**, enter the name your provider expects (such as `X-API-Key`) and 
 
 **Hawk Authentication** uses ID and key variables, SHA-256, and an optional payload hash. **AWS Signature (SigV4)** uses access and secret key variables, a region, a service name, and a session token variable for temporary credentials. Both sign the request on Send and require HTTPS or loopback HTTP. Code snippets are unavailable for these modes.
 
+**Akamai EdgeGrid** signs requests with your Akamai access token, client token, and client secret from session variables. It signs up to 128 KiB of a POST body and does not sign custom headers.
+
+**ASAP (Atlassian)** generates an RS256 Bearer token valid for one hour. Enter the issuer, audience, key ID, and optional subject. Set the private key in a session variable as single-line Base64 DER (unencrypted RSA PKCS#8). Both modes require HTTPS or loopback HTTP and are available through Send.
+
+**NTLM** is unsupported. An endpoint that responds with `WWW-Authenticate: NTLM` requires a connection-bound handshake. Selecting HTTP/1.1 alone does not enable it.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.

@@ -10,6 +10,8 @@ export type Authorization = { kind: "none" } | { kind: "basic"; usernameVariable
   | { kind: "apiKey"; name: string; valueVariable: string; location: "header" | "query" }
   | { kind: "hawk"; idVariable: string; keyVariable: string; includePayloadHash: boolean }
   | { kind: "awsSigV4"; accessKeyVariable: string; secretKeyVariable: string; sessionTokenVariable: string; region: string; service: string }
+  | { kind: "edgeGrid"; accessTokenVariable: string; clientTokenVariable: string; clientSecretVariable: string }
+  | { kind: "atlassianAsap"; issuer: string; audience: string; keyId: string; subject: string; privateKeyVariable: string }
   | { kind: "oauth1"; consumerKeyVariable: string; consumerSecretVariable: string; tokenVariable: string; tokenSecretVariable: string }
   | { kind: "oauth2"; tokenUrl: string; clientIdVariable: string; clientSecretVariable: string; scope: string; clientAuthentication: "basic" | "body" };
 export const MAX_TEST_FILE_BYTES = 1024 * 1024;

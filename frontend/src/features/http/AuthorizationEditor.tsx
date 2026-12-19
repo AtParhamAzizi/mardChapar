@@ -12,6 +12,8 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         else if (kind === "apiKey") onChange({ kind, name: "", valueVariable: "", location: "header" });
         else if (kind === "hawk") onChange({ kind, idVariable: "", keyVariable: "", includePayloadHash: false });
         else if (kind === "awsSigV4") onChange({ kind, accessKeyVariable: "", secretKeyVariable: "", sessionTokenVariable: "", region: "us-east-1", service: "" });
+        else if (kind === "edgeGrid") onChange({ kind, accessTokenVariable: "", clientTokenVariable: "", clientSecretVariable: "" });
+        else if (kind === "atlassianAsap") onChange({ kind, issuer: "", audience: "", keyId: "", subject: "", privateKeyVariable: "" });
         else if (kind === "oauth1") onChange({ kind, consumerKeyVariable: "", consumerSecretVariable: "", tokenVariable: "", tokenSecretVariable: "" });
         else if (kind === "oauth2") onChange({ kind, tokenUrl: "", clientIdVariable: "", clientSecretVariable: "", scope: "", clientAuthentication: "basic" });
         else onChange({ kind: "none" });
@@ -23,12 +25,14 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         <option value="apiKey">API Key</option>
         <option value="hawk">Hawk Authentication</option>
         <option value="awsSigV4">AWS Signature (SigV4)</option>
+        <option value="edgeGrid">Akamai EdgeGrid</option>
+        <option value="atlassianAsap">ASAP (Atlassian)</option>
         <option value="oauth1">OAuth 1.0</option>
         <option value="oauth2">OAuth 2.0 (Client Credentials)</option>
       </select>
     </label>
     {authorization.kind === "none" ? <p className="http-hint">No automatic credentials. You can still set headers or query parameters manually.</p>
-      : <p className="http-hint">Add credentials under Variables, then enter their variable names here. Saved requests keep the names only.</p>}
+      : <p className="http-hint">Add credentials under Variables, then enter their variable names here. Saved requests keep credential references only.</p>}
     {(authorization.kind === "basic" || authorization.kind === "digest") && <>
       <VariableName label="Username variable" value={authorization.usernameVariable} disabled={disabled}
         onChange={(usernameVariable) => onChange({ ...authorization, usernameVariable })} />
@@ -82,6 +86,25 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         <input className="http-input" value={authorization.service} maxLength={64} spellCheck={false}
           placeholder="s3" disabled={disabled} onChange={(event) => onChange({ ...authorization, service: event.target.value })} />
       </label>
+    </>}
+    {authorization.kind === "edgeGrid" && <>
+      <VariableName label="EdgeGrid access token variable" value={authorization.accessTokenVariable} disabled={disabled}
+        onChange={(accessTokenVariable) => onChange({ ...authorization, accessTokenVariable })} />
+      <VariableName label="EdgeGrid client token variable" value={authorization.clientTokenVariable} disabled={disabled}
+        onChange={(clientTokenVariable) => onChange({ ...authorization, clientTokenVariable })} />
+      <VariableName label="EdgeGrid client secret variable" value={authorization.clientSecretVariable} disabled={disabled}
+        onChange={(clientSecretVariable) => onChange({ ...authorization, clientSecretVariable })} />
+    </>}
+    {authorization.kind === "atlassianAsap" && <>
+      <p className="http-hint">Signs a fresh RS256 token on Send. Store your unencrypted RSA PKCS#8 key as single-line Base64 DER in a secret session variable.</p>
+      <VariableName label="ASAP private key variable" value={authorization.privateKeyVariable} disabled={disabled}
+        onChange={(privateKeyVariable) => onChange({ ...authorization, privateKeyVariable })} />
+      {([
+        ["issuer", "Issuer"], ["audience", "Audience"], ["keyId", "Key ID"], ["subject", "Subject (optional, defaults to issuer)"],
+      ] as const).map(([field, label]) => <label className="http-label" key={field}>{label}
+        <input className="http-input" value={authorization[field]} maxLength={512} spellCheck={false} autoComplete="off" disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, [field]: event.target.value })} />
+      </label>)}
     </>}
     {authorization.kind === "oauth1" && <>
       <p className="http-hint">Signs each request with HMAC-SHA1 using credentials you already obtained from the provider.</p>

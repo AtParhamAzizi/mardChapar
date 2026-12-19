@@ -2228,19 +2228,23 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "reqwest",
+ "ring",
  "rquickjs",
  "serde",
  "serde_json",
  "sha1",
+ "sha2 0.10.9",
  "sqlx",
  "subtle",
  "tauri",
  "tauri-build",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

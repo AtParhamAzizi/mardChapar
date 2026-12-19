@@ -13,7 +13,7 @@ export function CodePreview({ request, before, variables, disabled }: Draft & { 
   const [working, setWorking] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const output = useRef<HTMLTextAreaElement>(null);
-  const sendOnly = ["oauth1", "oauth2", "hawk", "awsSigV4"].includes(request.authorization.kind);
+  const sendOnly = ["oauth1", "oauth2", "hawk", "awsSigV4", "edgeGrid", "atlassianAsap"].includes(request.authorization.kind);
   const source = result?.source;
   const current = source?.request === request && source.before === before && source.variables === variables && source.format === format
     ? result

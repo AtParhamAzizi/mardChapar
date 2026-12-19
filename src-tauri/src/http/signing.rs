@@ -147,14 +147,14 @@ impl Aws<'_> {
     }
 }
 
-fn check_target(request: &Request) -> Result<(), String> {
+pub(super) fn check_target(request: &Request) -> Result<(), String> {
     if request.method() == Method::CONNECT || request.headers().contains_key(HOST) {
         return Err("Signing requires the URL host and does not support CONNECT.".into());
     }
     Ok(())
 }
 
-fn body_bytes(request: &Request) -> Result<&[u8], String> {
+pub(super) fn body_bytes(request: &Request) -> Result<&[u8], String> {
     match request.body() {
         None => Ok(&[]),
         Some(body) => body

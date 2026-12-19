@@ -4,6 +4,7 @@ mod curl;
 mod digest;
 mod oauth;
 mod scripts;
+mod service_auth;
 mod signing;
 mod snippets;
 mod templates;
@@ -263,6 +264,8 @@ impl HttpEngine {
                 | Authorization::OAuth2 { .. }
                 | Authorization::Hawk { .. }
                 | Authorization::AwsSigV4 { .. }
+                | Authorization::EdgeGrid { .. }
+                | Authorization::AtlassianAsap { .. }
         ) {
             return Err("This authorization mode runs on Send. Code snippets are unavailable for this request.".into());
         }

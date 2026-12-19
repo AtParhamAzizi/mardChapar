@@ -129,6 +129,36 @@ export const articles = [
     example: "For an S3 endpoint in us-west-2, set the region to us-west-2 and the service to s3.",
   },
   {
+    title: "Sign a request with Akamai EdgeGrid",
+    summary: "Send an authenticated request to an Akamai API.",
+    steps: [
+      "Set the Akamai access token, client token, and client secret as separate session variables.",
+      "In Authorization, choose Akamai EdgeGrid and enter the three variable names.",
+      "Use the API hostname associated with your credentials and click Send. Each send gets a fresh timestamp and nonce.",
+    ],
+    example: "The signer covers up to 128 KiB of a POST body. Custom headers are not signed.",
+  },
+  {
+    title: "Sign an Atlassian ASAP token",
+    summary: "Use a registered RSA key to authenticate to an ASAP service.",
+    steps: [
+      "Set the unencrypted RSA PKCS#8 private key as single-line Base64 DER in a session variable.",
+      "Choose ASAP (Atlassian) in Authorization. Enter the private key variable name and the issuer, audience, and key ID registered for the service.",
+      "Set the subject if required; otherwise it defaults to the issuer. Send the request to generate a fresh RS256 Bearer token valid for one hour.",
+    ],
+    example: "Use the key ID associated with the issuer’s public key so the recipient can verify the token.",
+  },
+  {
+    title: "Recognize an NTLM authentication challenge",
+    summary: "Identify a service that requires Windows NTLM authentication.",
+    steps: [
+      "If the server responds with 401, open the response headers and look for WWW-Authenticate: NTLM.",
+      "NTLM requires its own connection-bound handshake. Selecting HTTP/1.1 does not add NTLM support.",
+      "Use a client that supports NTLM, or ask the service administrator which other authorization types the endpoint accepts.",
+    ],
+    example: "A server can offer NTLM alongside another authentication type in separate response headers.",
+  },
+  {
     title: "Trust a private CA for an HTTPS request",
     summary: "Verify an HTTPS server using a PEM CA file.",
     steps: [

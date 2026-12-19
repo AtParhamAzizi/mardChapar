@@ -238,6 +238,13 @@ async fn exchange(
                     credentials.apply(&mut request, std::time::SystemTime::now())?;
                     None
                 }
+                SendAuthorization::EdgeGrid(credentials) => {
+                    credentials.apply(&mut request)?;
+                    None
+                }
+                SendAuthorization::AtlassianAsap(credentials) => {
+                    Some(credentials.bearer(&request)?)
+                }
                 _ => None,
             };
             if let Some(value) = value {

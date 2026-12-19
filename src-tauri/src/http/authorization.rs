@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Variables, digest, oauth, signing, urls::MAX_URL, valid_variable_name};
+use super::{Variables, digest, oauth, service_auth, signing, urls::MAX_URL, valid_variable_name};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +29,8 @@ pub(super) enum SendAuthorization<'a> {
     OAuth2(oauth::ClientCredentials<'a>),
     Hawk(signing::Hawk<'a>),
     Aws(signing::Aws<'a>),
+    EdgeGrid(service_auth::EdgeGrid<'a>),
+    AtlassianAsap(service_auth::AtlassianAsap<'a>),
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -71,6 +73,19 @@ pub enum Authorization {
         value_variable: String,
         location: ApiKeyLocation,
     },
+    EdgeGrid {
+        access_token_variable: String,
+        client_token_variable: String,
+        client_secret_variable: String,
+    },
+    AtlassianAsap {
+        issuer: String,
+        audience: String,
+        key_id: String,
+        #[serde(default)]
+        subject: String,
+        private_key_variable: String,
+    },
     #[serde(rename = "oauth1")]
     OAuth1 {
         consumer_key_variable: String,
@@ -111,6 +126,39 @@ impl Authorization {
                 key_variable,
                 ..
             } => valid(id_variable) && valid(key_variable),
+            Self::EdgeGrid {
+                access_token_variable,
+                client_token_variable,
+                client_secret_variable,
+            } => [
+                access_token_variable,
+                client_token_variable,
+                client_secret_variable,
+            ]
+            .into_iter()
+            .all(|name| valid(name)),
+            Self::AtlassianAsap {
+                issuer,
+                audience,
+                key_id,
+                subject,
+                private_key_variable,
+            } => {
+                if [issuer, audience, key_id]
+                    .into_iter()
+                    .any(|value| value.is_empty())
+                    || ![issuer, audience, key_id, subject]
+                        .into_iter()
+                        .all(|value| {
+                            value.len() <= 512
+                                && value == value.trim()
+                                && !value.chars().any(char::is_control)
+                        })
+                {
+                    return Err("Enter an ASAP issuer, audience, and key ID. Each field can contain up to 512 bytes.".into());
+                }
+                valid(private_key_variable)
+            }
             Self::AwsSigV4 {
                 access_key_variable,
                 secret_key_variable,
@@ -251,6 +299,36 @@ impl Authorization {
                     key: nonempty_credential(variables, key_variable)?,
                     include_payload_hash: *include_payload_hash,
                 }));
+            }
+            Self::EdgeGrid {
+                access_token_variable,
+                client_token_variable,
+                client_secret_variable,
+            } => {
+                check_signing(headers, url)?;
+                return Ok(SendAuthorization::EdgeGrid(service_auth::EdgeGrid {
+                    access_token: nonempty_credential(variables, access_token_variable)?,
+                    client_token: nonempty_credential(variables, client_token_variable)?,
+                    client_secret: nonempty_credential(variables, client_secret_variable)?,
+                }));
+            }
+            Self::AtlassianAsap {
+                issuer,
+                audience,
+                key_id,
+                subject,
+                private_key_variable,
+            } => {
+                check_signing(headers, url)?;
+                return Ok(SendAuthorization::AtlassianAsap(
+                    service_auth::AtlassianAsap {
+                        issuer,
+                        audience,
+                        key_id,
+                        subject: if subject.is_empty() { issuer } else { subject },
+                        private_key: nonempty_credential(variables, private_key_variable)?,
+                    },
+                ));
             }
             Self::AwsSigV4 {
                 access_key_variable,
