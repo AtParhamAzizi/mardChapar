@@ -92,6 +92,9 @@ class Desktop:
         self.button("Scripts")
         self.button(stage)
 
+    def request_tool(self, name):
+        self.click(f'//*[@aria-label="Request tools tabs"]//*[@role="tab" and normalize-space(.)="{name}"]', "xpath")
+
     def type(self, selector, text, clear=False):
         element = wait_until(lambda: self.find(selector))
         prefix = f'{self.path}/element/{element[ELEMENT]}'
@@ -237,7 +240,7 @@ def verify_saved_variables(origin, path):
         app.heading("Saved variable test")
         workspace_id = int(app.js("return document.querySelector('[aria-label=\"Active workspace\"]').value"))
         app.button("HTTP client")
-        app.button("Variables", "//div[@aria-label='Request sections']")
+        app.request_tool("Variables")
         for key, value in ((first, first_value), (second, second_value)):
             app.type('.http-editor input[maxlength="128"]', key)
             app.type('.http-editor input[type="password"]', value)
@@ -254,7 +257,7 @@ def verify_saved_variables(origin, path):
 
     with Desktop() as app:
         app.heading("HTTP client")
-        app.button("Variables", "//div[@aria-label='Request sections']")
+        app.request_tool("Variables")
         assert first_value not in app.js("return document.querySelector('.http-variables').textContent")
         show(app, first)
         assert first_value in app.js("return document.querySelector('.http-variables').textContent")
@@ -268,9 +271,59 @@ def verify_saved_variables(origin, path):
 
     with Desktop() as app:
         app.heading("HTTP client")
-        app.button("Variables", "//div[@aria-label='Request sections']")
+        app.request_tool("Variables")
         assert not app.find(f'[aria-label="Show value for {first}"]')
         assert app.find(f'[aria-label="Show value for {second}"]')
+
+
+def verify_script_workspace(app, origin):
+    app.button("New request")
+    app.type('[aria-label="Request URL"]', origin + "/script-workspace")
+    app.script_stage("Pre-request")
+    editor = 'textarea[aria-label="Pre-request JavaScript"]'
+    layout = app.js("""
+        const dock = document.querySelector('.request-tools').getBoundingClientRect();
+        const editor = document.querySelector('.script-workspace .code-input').getBoundingClientRect();
+        const tab = document.querySelector('.request-tools [role=tab]').getBoundingClientRect();
+        return {dock: dock.toJSON(), editor: editor.toJSON(), tab: tab.toJSON(), width: innerWidth};
+    """)
+    assert layout["dock"]["left"] >= layout["editor"]["right"] and layout["editor"]["height"] >= 340, layout
+    app.request_tool("Variables")
+    app.type(editor, "const value=;", clear=True)
+    wait_until(lambda: app.find('.script-issues button'), "syntax diagnostic with a location")
+    app.click('.script-issues button')
+    assert app.js("return document.activeElement.selectionStart") == len("const value=")
+    app.type(editor, 'const value=1+2; console.log("pre stage",value);', clear=True)
+    app.button("Format JavaScript")
+    wait_until(lambda: app.js(f"return document.querySelector({json.dumps(editor)}).value.includes('value = 1 + 2')"),
+               "formatted JavaScript")
+    formatted = app.js(f"return document.querySelector({json.dumps(editor)}).value")
+    app.js(f"const field = document.querySelector({json.dumps(editor)}); field.setSelectionRange(field.value.length, field.value.length);")
+    editor_key(app, editor, "/", ", ctrlKey:true")
+    wait_until(lambda: app.js(f"return document.querySelector({json.dumps(editor)}).value.startsWith('//')"),
+               "line commented with the editor shortcut")
+    editor_key(app, editor, "/", ", ctrlKey:true")
+    wait_until(lambda: app.js(f"return document.querySelector({json.dumps(editor)}).value") == formatted,
+               "line uncommented with the editor shortcut")
+    app.script_stage("Post-response")
+    app.type('textarea[aria-label="Post-response JavaScript"]', (
+        'console.log("post stage"); mc.test("HTTP response", () => mc.response.status === 200); '
+        'mc.test("Example failure", () => false);'
+    ))
+    editor_key(app, '.request-tools [role="tab"][aria-selected="true"]', "ArrowRight")
+    assert app.js("return document.activeElement.textContent.trim()") == "Console Logs"
+    app.button("Send")
+    wait_until(lambda: "post stage" in (app.js("return document.querySelector('.request-tools [role=tabpanel]:not([hidden])')?.textContent") or ""),
+               "console output from the post-response hook")
+    logs = app.js("return [...document.querySelectorAll('.request-tools pre')].map(item => item.textContent)")
+    assert len(logs) == 2 and "pre stage" in logs[0] and "3" in logs[0] and "post stage" in logs[1]
+    editor_key(app, '.request-tools [role="tab"][aria-selected="true"]', "End")
+    assert app.js("return document.activeElement.textContent.trim()") == "Tests"
+    assert app.js("return [...document.querySelectorAll('.http-tests strong')].map(item => item.textContent)") == ["PASS", "FAIL"]
+    app.click('[aria-label="Hide request tools"]')
+    assert not app.find('.request-tools')
+    app.button("1/2 tests passed", "//div[@class='http-response-meta']")
+    assert app.js("return document.activeElement.textContent.trim()") == "Tests"
 
 
 class EchoHandler(BaseHTTPRequestHandler):
@@ -533,15 +586,15 @@ def verify_http(app):
         }
         assert json.loads(echoed) == expected
         verify_native_snippets(app, expected)
-        app.button("Variables")
-        assert "No session variables yet." in app.js("return document.querySelector('.http-editor').textContent")
+        app.request_tool("Variables")
+        assert "No session variables yet." in app.js("return document.querySelector('.request-tools').textContent")
         app.button("Send")
         wait_until(lambda: app.find('[aria-label="Response body"]'), "loopback response")
         assert '"/hello"' in app.js('return document.querySelector("[aria-label=\'Response body\']").textContent')
-        app.button("Tests & logs")
+        app.request_tool("Tests")
         wait_until(lambda: app.js("return document.querySelector('.http-tests strong')?.textContent") == "PASS",
                    "post-response test passing")
-        app.button("Variables")
+        app.request_tool("Variables")
         assert "{{from_echo}}" in app.js("return document.querySelector('.http-variables').textContent")
         app.script_stage("Pre-request")
         app.type('[aria-label="Pre-request JavaScript"]', 'mc.assert(mc.getvariable("from_echo") === "loopback");', clear=True)
@@ -551,13 +604,14 @@ def verify_http(app):
             'mc.test("Chained request", () => mc.response.json().path === "/loopback");'
         ), "post-response editor did not replace its previous value"
         app.type('[aria-label="Request URL"]', origin + "/{{from_echo}}", clear=True)
+        app.request_tool("Tests")
         app.button("Send")
         try:
             wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSChained request",
                        "second request using a variable from the first response")
         except AssertionError:
             raise AssertionError(app.js("""return {
-                panel: document.querySelector('[aria-label="Response sections"] [aria-pressed=true]')?.textContent,
+                panel: document.querySelector('[aria-label="Request tools tabs"] [aria-selected=true]')?.textContent,
                 reports: Array.from(document.querySelectorAll('.http-tests li'), row => row.textContent),
                 failure: document.querySelector('.request-error [role=alert] strong')?.textContent,
             }""")) from None
@@ -623,10 +677,9 @@ def verify_status_test(app, description):
     wait_until(lambda: "1/1 tests passed" in (
         app.js("return document.querySelector('.http-response-meta')?.textContent") or ""
     ), description)
-    app.js("""document.querySelector('[aria-label="Response sections"]').scrollIntoView({block: "center"})""")
-    app.button("Tests & logs")
+    app.button("1/1 tests passed", "//div[@class='http-response-meta']")
     wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSStatus is 200",
-               "passing assertion in Tests & logs")
+               "passing assertion in the Tests sidebar")
 
 
 def verify_local_api(app):
@@ -792,9 +845,9 @@ def verify_tls_authorization(app):
             app.button("New request")
             url = '[aria-label="Request URL"]'
             app.type(url, origin + "/auth")
-            app.button("Variables")
-            app.type('.http-editor input:not([type="password"])', "smoke-token")
-            app.type('.http-editor input[type="password"]', "local-fixture-token")
+            app.request_tool("Variables")
+            app.type('.request-tools input[maxlength="128"]', "smoke-token")
+            app.type('.request-tools input[type="password"]', "local-fixture-token")
             app.button("Set variable")
             app.button("Authorization")
             app.js("""
@@ -827,9 +880,9 @@ def verify_tls_authorization(app):
 def verify_api_key(app, origin):
     app.button("New request")
     app.type('[aria-label="Request URL"]', origin + "/api-key")
-    app.button("Variables")
-    app.type('.http-editor input:not([type="password"])', "service-key")
-    app.type('.http-editor input[type="password"]', "fixture+key")
+    app.request_tool("Variables")
+    app.type('.request-tools input[maxlength="128"]', "service-key")
+    app.type('.request-tools input[type="password"]', "fixture+key")
     app.button("Set variable")
     app.button("Authorization")
     app.js("""
@@ -866,11 +919,11 @@ def verify_digest(app, origin):
         method.value = 'POST';
         method.dispatchEvent(new Event('change', { bubbles: true }));
     """)
-    app.button("Variables")
+    app.request_tool("Variables")
     credentials = {"digest-user": "fixture-user", "digest-secret": "fixture-password"}
     for name, value in credentials.items():
-        app.type('.http-editor input:not([type="password"])', name)
-        app.type('.http-editor input[type="password"]', value)
+        app.type('.request-tools input[maxlength="128"]', name)
+        app.type('.request-tools input[type="password"]', value)
         app.button("Set variable")
     app.button("Authorization")
     app.js("""
@@ -909,10 +962,10 @@ def verify_oauth(app, origin):
     app.type(url, origin + "/oauth/signed?name=a%2Bb")
 
     def variables(values):
-        app.button("Variables")
+        app.request_tool("Variables")
         for name, value in values.items():
-            app.type('.http-editor input:not([type="password"])', name)
-            app.type('.http-editor input[type="password"]', value)
+            app.type('.request-tools input[maxlength="128"]', name)
+            app.type('.request-tools input[type="password"]', value)
             app.button("Set variable")
 
     def authorization(kind, *names):
@@ -963,12 +1016,12 @@ def verify_signing(app, origin):
         format.dispatchEvent(new Event('change', { bubbles: true }));
     """)
     app.type('[aria-label="Request body"]', "signed payload")
-    app.button("Variables")
+    app.request_tool("Variables")
     for variable, value in {"hawk-id": "fixture-hawk", "hawk-key": "fixture-hawk-key",
                             "access": "FIXTUREACCESS", "secret": "fixture-aws-secret",
                             "temporary-token": "fixture-aws-token"}.items():
-        app.type('.http-editor input:not([type="password"])', variable)
-        app.type('.http-editor input[type="password"]', value)
+        app.type('.request-tools input[maxlength="128"]', variable)
+        app.type('.request-tools input[type="password"]', value)
         app.button("Set variable")
     app.button("Authorization")
     for mode, names in [("hawk", ("hawk-id", "hawk-key")),
@@ -1004,12 +1057,12 @@ def verify_signing(app, origin):
         der = subprocess.check_output(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", private_key,
                                        "-outform", "DER"])
         EchoHandler.asap_public_key = public_key
-        app.button("Variables")
+        app.request_tool("Variables")
         for name, value in {"edge-access": "demo-access", "edge-client": "demo-client",
                             "edge-secret": "demo-edge-secret", "asap-key": base64.b64encode(der).decode()}.items():
-            app.type('.http-editor input:not([type="password"])', name)
+            app.type('.request-tools input[maxlength="128"]', name)
             app.js(f"""
-                const input = document.querySelector('.http-editor input[type="password"]');
+                const input = document.querySelector('.request-tools input[type="password"]');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, {json.dumps(value)});
                 input.dispatchEvent(new Event('input', {{ bubbles: true }}));
             """)
@@ -1104,10 +1157,10 @@ def verify_environments(app, origin):
     def scroll_to(selector):
         app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center'}})")
 
-    def add_variable(value):
-        app.type('.http-editor input[maxlength="128"]', "env_target")
-        app.type('.http-editor input[type="password"]', value)
-        app.js("document.querySelector('.http-editor input[type=password]').form.requestSubmit()")
+    def add_variable(value, scope=".request-panel"):
+        app.type(f'{scope} .http-editor input[maxlength="128"]', "env_target")
+        app.type(f'{scope} .http-editor input[type="password"]', value)
+        app.js(f"document.querySelector('{scope} .http-editor input[type=password]').form.requestSubmit()")
 
     for name, value in [("Local", "local"), ("Staging", "staging")]:
         app.type('.http-editor input[maxlength="80"]', name)
@@ -1115,6 +1168,7 @@ def verify_environments(app, origin):
         add_variable(value)
 
     def expect_path(path):
+        app.js("document.querySelector('.main-scroll').scrollTop = 0")
         app.button("Send")
         wait_until(lambda: app.js("""return JSON.parse(document.querySelector('[aria-label="Response body"]')?.textContent || "{}").path""") == path,
                    f"response for {path}")
@@ -1126,11 +1180,11 @@ def verify_environments(app, origin):
         select.dispatchEvent(new Event('change', { bubbles: true }));
     """)
     expect_path("/local")
-    app.button("Variables")
-    add_variable("override")
+    app.request_tool("Variables")
+    add_variable("override", ".request-tools")
     expect_path("/override")
-    scroll_to('[aria-label="Remove variable env_target"]')
-    app.click('[aria-label="Remove variable env_target"]')
+    scroll_to('.request-tools [aria-label="Remove variable env_target"]')
+    app.click('.request-tools [aria-label="Remove variable env_target"]')
     expect_path("/local")
     app.script_stage("Pre-request")
     app.type('[aria-label="Pre-request JavaScript"]',
@@ -1140,16 +1194,16 @@ def verify_environments(app, origin):
     preview = '[aria-label="cURL command"]'
     wait_until(lambda: app.find(preview), "environment-aware preview")
     assert "/preview" in app.js(f"return document.querySelector({json.dumps(preview)}).value")
-    app.button("Variables")
+    app.request_tool("Variables")
     assert not app.find('[aria-label="Remove variable env_target"]'), "Preview wrote a session variable"
     app.click('[aria-label="Request variables"] summary')
     assert "Active environment" in app.js("""return document.querySelector('[aria-label="Request variables"] ul').innerText""")
     app.script_stage("Pre-request")
     app.type('[aria-label="Pre-request JavaScript"]', "mc.assert(true);", clear=True)
     app.button("Environments", "//*[@aria-label='HTTP request']")
-    app.type('.http-editor input[maxlength="128"]', "private_value")
-    app.type('.http-editor input[type="password"]', "omit-this-value")
-    app.js("document.querySelector('.http-editor input[type=password]').form.requestSubmit()")
+    app.type('.request-panel .http-editor input[maxlength="128"]', "private_value")
+    app.type('.request-panel .http-editor input[type="password"]', "omit-this-value")
+    app.js("document.querySelector('.request-panel .http-editor input[type=password]').form.requestSubmit()")
     app.button("Share environment")
     assert not app.js("return [...document.querySelectorAll('dialog input')].some(input => input.checked)")
     app.click("dialog input[type=checkbox]")
@@ -1540,6 +1594,12 @@ def run():
                     verify_phase3_editor(app, origin)
                 print("PASS: isolated request editing, variable warnings, response panels, and timing.")
                 return
+            if os.environ.get("MARDCHAPAR_ACCEPTANCE_SCRIPT_TOOLS_ONLY") == "1":
+                with Desktop() as app:
+                    app.heading("HTTP client")
+                    verify_script_workspace(app, origin)
+                print("PASS: taller script workspace, diagnostics, formatting, comments, and script tools.")
+                return
             with Desktop() as app:
                 app.heading("HTTP client")
                 assert app.js("return location.protocol") == "tauri:", "Frontend is using a dev server"
@@ -1670,6 +1730,7 @@ def run():
                 verify_collection_moves(app)
                 verify_request_execution(app)
                 verify_phase3_editor(app, origin)
+                verify_script_workspace(app, origin)
 
             verify_saved_variables(origin, path)
             with sqlite3.connect(path) as db:

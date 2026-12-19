@@ -10,7 +10,7 @@ import { JsonTree } from "./JsonTree";
 import { formatJson } from "./formatJson";
 import { markupTokens, smallPng } from "./responseMedia";
 
-type Panel = "Body" | "Headers" | "Cookies" | "Timing" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
+type Panel = "Body" | "Headers" | "Cookies" | "Timing" | "Visualize" | "Examples" | "Diagnostics";
 const searchLimit = 2000;
 
 function SearchableBody({ body, syntax, onCapture }: { body: string; syntax?: "json" | "markup"; onCapture?: (value: string) => void }) {
@@ -103,13 +103,12 @@ function SearchableBody({ body, syntax, onCapture }: { body: string; syntax?: "j
   </>;
 }
 
-export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed, onCapture, showConsole }: {
+export function ResponseInspector({ workspaceId, output, sending, requestId, captureAllowed, onCapture, onViewTests }: {
   workspaceId: number; output: HttpOutput | null; sending: boolean; requestId?: number; captureAllowed: boolean;
   onCapture: (value: string) => void;
-  showConsole: number;
+  onViewTests: () => void;
 }) {
   const [panel, setPanel] = useState<Panel>("Body");
-  useEffect(() => { if (showConsole) setPanel("Tests & logs"); }, [showConsole]);
   const [mode, setMode] = usePreference("responseMode", "Pretty", ["Pretty", "Raw", "Preview"] as const);
   const [copyTree, setCopyTree] = useState("");
   const response = output?.response ?? undefined;
@@ -128,7 +127,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
   const reports = output?.reports ?? [];
   const tests = reports.flatMap((report) => report.tests);
   const hasOutput = !!response || reports.length > 0;
-  const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : panel === "Tests & logs" ? ["Tests & logs"] : [];
+  const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies"] : [];
   if (response) panels.push("Timing", "Visualize");
   if (output) panels.push("Diagnostics");
   if (requestId !== undefined) panels.push("Examples");
@@ -156,12 +155,13 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
           <span>{response.elapsedMs.toLocaleString()} ms</span>
           <span>{response.previewBytes.toLocaleString()} B{response.truncated ? " preview" : ""}</span>
           {contentType && <span title={contentType}>{contentType.split(";")[0]}</span>}
-          {tests.length > 0 && <span className={failed ? "http-failed" : "http-passed"}>{tests.length - failed}/{tests.length} tests passed</span>}
+          {tests.length > 0 && <button className={`http-tab ${failed ? "http-failed" : "http-passed"}`} type="button"
+            title="View test results" onClick={onViewTests}>{tests.length - failed}/{tests.length} tests passed</button>}
           {!response.truncated && !response.binary && !!response.body && <button className="icon-button" type="button"
             aria-label="Download response body" title="Download response body" onClick={download}><Download size={15} /></button>}
         </div>}
       </div>
-      {!output && panel !== "Examples" && panel !== "Tests & logs" && <div className="response-empty" role="status">
+      {!output && panel !== "Examples" && <div className="response-empty" role="status">
         <Braces size={25} strokeWidth={1.4} aria-hidden="true" />
         <strong>{sending ? "Sending request…" : "No response yet"}</strong>
         {!sending && <span>Send a request to inspect its response. <kbd>Ctrl/⌘ Enter</kbd></span>}
@@ -174,7 +174,6 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
         workspaceId={workspaceId} requestId={requestId} response={captureAllowed ? response : undefined} />}
       {panel === "Visualize" && response && <ResponseTable response={response} />}
       {panel === "Diagnostics" && output && <RequestDiagnostics output={output} />}
-      {!hasOutput && panel === "Tests & logs" && <p className="http-hint">Send a request with a script that calls <code>console.log()</code> or <code>mc.test()</code>.</p>}
       {hasOutput && <>
           {panel === "Body" && (response ? <>
             {(response.truncated || response.binary) && <p className="http-hint">
@@ -227,23 +226,6 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
               })}
             </dl>
           </> : <p className="http-hint">No Set-Cookie headers in this response.</p>)}
-          {panel === "Tests & logs" && (reports.length ? (
-            <div className="http-reports">
-              {reports.map(({ stage, logs, tests: stageTests }) => (
-                <div key={stage}>
-                  <h3>{stage}</h3>
-                  <ul className="http-tests">
-                    {stageTests.map(({ name, passed, message }, index) => <li key={index}>
-                      <strong className={passed ? "http-passed" : "http-failed"}>{passed ? "PASS" : "FAIL"}</strong>
-                      <span>{name}{message && <small>{message}</small>}</span>
-                    </li>)}
-                  </ul>
-                  {logs.length > 0 && <pre className="http-code http-preview" tabIndex={0}>{logs.join("\n")}</pre>}
-                  {!logs.length && !stageTests.length && <p className="http-hint">No tests or console output.</p>}
-                </div>
-              ))}
-            </div>
-          ) : <p className="http-hint">Add a script with <code>mc.test()</code> or <code>console.log()</code> to see results here.</p>)}
         </>
       }
     </section>

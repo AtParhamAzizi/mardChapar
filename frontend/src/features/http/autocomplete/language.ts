@@ -8,6 +8,12 @@ const options: ts.CompilerOptions = {
   allowJs: true, strict: true, target: ts.ScriptTarget.ES2023, lib: ["lib.es2023.d.ts"],
 };
 const displays = ts.displayPartsToString;
+const formatting: ts.FormatCodeSettings = {
+  indentSize: 2, tabSize: 2, convertTabsToSpaces: true, newLineCharacter: "\n", indentStyle: ts.IndentStyle.Smart,
+  insertSpaceAfterCommaDelimiter: true, insertSpaceAfterSemicolonInForStatements: true,
+  insertSpaceBeforeAndAfterBinaryOperators: true, insertSpaceAfterKeywordsInControlFlowStatements: true,
+  insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces: true,
+};
 
 export function createScriptLanguage(libraries: Record<string, string>, httpTypes: string) {
   let stage: Stage = "body";
@@ -44,8 +50,19 @@ export function createScriptLanguage(libraries: Record<string, string>, httpType
     const position = query.position;
     if (query.action === "syntax") {
       const spans = service.getSyntacticClassifications(script, { start: 0, length: code.length });
+      const issues = service.getSyntacticDiagnostics(script).slice(0, 25).map(({ start, length, messageText }) => ({
+        start: start ?? 0, length: length ?? 0, message: ts.flattenDiagnosticMessageText(messageText, "\n"),
+      }));
       return { items: [], syntax: spans.length > 3000 ? undefined : spans.map(({ textSpan, classificationType }) => ({
         ...textSpan, kind: classificationType,
+      })), issues };
+    }
+    if (query.action === "format" || query.action === "comment") {
+      if (query.action === "format" && service.getSyntacticDiagnostics(script).length) return { items: [] };
+      const changes = query.action === "format" ? service.getFormattingEditsForDocument(script, formatting)
+        : service.toggleLineComment(script, { pos: position, end: query.end });
+      return { items: [], changes: changes.map(({ span, newText }) => ({
+        start: span.start, end: span.start + span.length, text: newText,
       })) };
     }
     if (query.action === "hover") {

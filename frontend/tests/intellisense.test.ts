@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 import { createScriptLanguage } from "../src/features/http/autocomplete/language.ts";
 import type { Stage } from "../src/features/http/autocomplete/protocol.ts";
 import { indexVariables, templateCompletions } from "../src/features/http/autocomplete/variables.ts";
+import { applyEditorChanges } from "../src/features/http/editorEditing.ts";
 
 const directory = dirname(createRequire(import.meta.url).resolve("typescript"));
 const libraries = Object.fromEntries(readdirSync(directory).filter((file) => /^lib\..*\.d\.ts$/.test(file))
@@ -65,4 +66,32 @@ test("JavaScript inference, built-ins, incomplete edits and signatures use the l
   assert.match(complete("mc.getvariable(").detail?.signature ?? "", /name: string/);
   const hover = language({ action: "hover", stage: "before", code: "mc.getvariable", position: 6 }).detail;
   assert.match(hover?.description ?? "", /falling back to the active environment/);
+});
+
+test("JavaScript formatting preserves code behavior and keeps a selection on the same token", () => {
+  const code = "function example(){\nreturn {answer:20+22};\n}\nexample().answer";
+  const start = code.indexOf("20");
+  const edits = language({ action: "format", stage: "before", code, position: start }).changes;
+  assert.ok(edits?.length);
+  const formatted = applyEditorChanges(code, edits, start, start + 2);
+  assert.equal(formatted.text.slice(formatted.start, formatted.end).trim(), "20");
+  assert.match(formatted.text, /\n  return \{ answer: 20 \+ 22 \};/);
+  assert.equal(runInNewContext(formatted.text), runInNewContext(code));
+});
+
+test("syntax diagnostics locate incomplete code and line comments round-trip a selection", () => {
+  const code = "const value=;";
+  const diagnostics = language({ action: "syntax", stage: "after", code, position: 0 }).issues;
+  assert.match(diagnostics?.[0]?.message ?? "", /expression expected/i);
+  assert.equal(code[diagnostics?.[0]?.start ?? -1], ";");
+  assert.equal(language({ action: "format", stage: "after", code, position: 0 }).changes, undefined);
+  const valid = "const value = 1;\nconsole.log(value);";
+  function toggle(code: string) {
+    const changes = language({ action: "comment", stage: "after", code, position: 0, end: code.length }).changes;
+    assert.ok(changes?.length);
+    return applyEditorChanges(code, changes, 0, code.length).text;
+  }
+  const commented = toggle(valid);
+  assert.ok(commented.split("\n").every((line) => line.startsWith("//")));
+  assert.equal(toggle(commented), valid);
 });

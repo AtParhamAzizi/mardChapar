@@ -22,7 +22,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 
 1. In **HTTP client**, choose **New request**. Send a **GET** request to `http://127.0.0.1:8765/quick-start.json`. Look for **200 OK** and a JSON message in the response.
 2. Click **Save request**. Enter **Local greeting**, select **New collection**, and name it **Getting started**. Click **Save request** in the dialog.
-3. In **Post-response**, click **Insert status 200 test**. Click **Send**, then look for **PASS** under **Tests & logs**. Save again to keep the script.
+3. In **Post-response**, click **Insert status 200 test**. Click **Send**, then look for **PASS** under **Tests** in the right sidebar. Save again to keep the script.
 4. Open **Collections → Getting started → Local greeting** to reopen the saved request. This works after restarting the app, too.
 
 Use **Collections → New collection** to create a group before adding requests. Use the pencil next to a collection name to rename it; its saved requests stay in the same group.
@@ -42,14 +42,14 @@ Pre-request scripts can edit `mc.request` before the app resolves `{{name}}` in 
 
 In Scripts, type `mc.` or press **Ctrl+Space** (**Cmd+Space** also works where the OS leaves it available) for JavaScript completions. Use the arrow keys to select an item, **Enter** or **Tab** to insert it, and **Escape** to dismiss. Hover over a symbol to see its type and available documentation. Type `{{` in a script or text body to insert a request template reference from the session, the active environment, or the dynamic defaults. These references are expanded in request fields; use `mc.getvariable(name)` to read a variable directly in JavaScript.
 
-The body and script editors support **Ctrl/Cmd+F** to find text and **Ctrl/Cmd+H** to replace a match. JSON and JavaScript offer syntax highlighting, matching brackets, and automatic indentation. In a JSON body, malformed JSON is flagged inline; use **Format JSON** or **Alt+Shift+F** to format strict JSON. To append rows to a request table, paste tab-separated name and value pairs into a row field.
+The body and script editors support **Ctrl/Cmd+F** to find text and **Ctrl/Cmd+H** to replace a match. JSON and JavaScript offer syntax highlighting, matching brackets, and automatic indentation. The taller script editor shows JavaScript syntax errors with links to their locations. Use **Format JavaScript** or **Alt+Shift+F** to format, and **Ctrl/Cmd+/** to toggle line comments. In a JSON body, malformed JSON is flagged inline; use **Format JSON** or **Alt+Shift+F** to format strict JSON. To append rows to a request table, paste tab-separated name and value pairs into a row field.
 
 ```js
 mc.test("Status is OK", () => mc.response.status === 200);
 mc.setvariable("last_status", mc.response.status);
 ```
 
-Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Workspace variables, including script-created and captured values, stay on this device until removed. Environments, live responses, history, and test results clear on exit. Saved tabs reopen; unsaved drafts reopen only if you enable **Restore unsaved request drafts** in Settings. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
+Use the right sidebar to switch between **Variables**, **Console Logs**, and **Tests**. Console messages and test results are grouped by script stage for the selected request. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Workspace variables, including script-created and captured values, stay on this device until removed. Environments, live responses, history, and test results clear on exit. Saved tabs reopen; unsaved drafts reopen only if you enable **Restore unsaved request drafts** in Settings. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
 ### Switch environments
 

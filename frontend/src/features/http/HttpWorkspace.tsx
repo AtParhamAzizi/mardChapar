@@ -8,6 +8,8 @@ import { HttpWorkbench } from "./HttpWorkbench";
 import { hasDraftEdits, maxRequestTabs, type HttpSession, type RequestTab } from "./useHttpSessions";
 import { RequestTabs } from "./RequestTabs";
 import { canCancelWithEscape } from "./requestExecution";
+import { usePreference } from "../../app/usePreference";
+import type { RequestTool } from "./RequestTools";
 
 export type WorkspaceAction = { kind: "new" | "duplicate" | "import" | "console" } |
   { kind: "open" | "overview"; id: number } | { kind: "folder"; query: string };
@@ -36,7 +38,12 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [focusUrl, setFocusUrl] = useState(false);
-  const [showConsole, setShowConsole] = useState(0);
+  const [requestTool, setRequestTool] = useState<RequestTool>("Variables");
+  const [toolsVisibility, setToolsVisibility] = usePreference("requestToolsVisibility", "shown", ["shown", "hidden"] as const);
+  function openTool(tool: RequestTool) {
+    setRequestTool(tool);
+    setToolsVisibility("shown");
+  }
   const [requestActions, setRequestActions] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -121,7 +128,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
     else if (intent.kind === "new") choose({ kind: "new" });
     else if (intent.kind === "duplicate" && canAdd) { addTab(true); showEditor(); }
     else if (intent.kind === "import") setImporting(true);
-    else if (intent.kind === "console") { showEditor(); setShowConsole((count) => count + 1); }
+    else if (intent.kind === "console") { showEditor(); openTool("Console Logs"); }
     else if (intent.kind === "folder") setQuery(intent.query);
     consume();
   }, [intent, collections, libraryError]);
@@ -339,7 +346,9 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
             add={(duplicate) => { setFocusUrl(!duplicate); addTab(duplicate); }}
             select={(id) => { setFocusUrl(false); selectTab(id); }} close={requestClose} reorder={reorderTab} />
           <HttpWorkbench key={`${session.id}:${editorVersion}`} workspaceId={workspaceId} session={session} update={update} send={send} cancel={cancel}
-            focusUrl={focusUrl} showConsole={showConsole} onActions={() => setRequestActions(true)}
+            focusUrl={focusUrl} requestTool={requestTool} showTools={toolsVisibility === "shown"} openTool={openTool}
+            toggleTools={() => setToolsVisibility((current) => current === "shown" ? "hidden" : "shown")}
+            onActions={() => setRequestActions(true)}
             onSave={() => { setActionError(""); setSaving(true); }} onNew={() => choose({ kind: "new" })} busy={busy} />
         </>}
       {closing && <CollectionDialog title={closing.sending ? "Request is still running" : hasDraftEdits(closing) ? "Close unsaved tab?" : "Close request tab?"} busy={false} onClose={() => setClosing(undefined)}>

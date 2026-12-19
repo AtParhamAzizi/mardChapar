@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { editorGeometry } from "./autocomplete/coordinates";
-import type { Stage, SyntaxSpan } from "./autocomplete/protocol";
+import type { ScriptIssue, Stage, SyntaxSpan } from "./autocomplete/protocol";
 import { requestLanguage } from "./autocomplete/client";
 import { useIntelliSense } from "./autocomplete/useIntelliSense";
 import type { VariableIndex } from "./autocomplete/variables";
 import { formatJson } from "./formatJson";
-import { bracketPairs, findLiteral, indentNewline, jsonIssue, markBrackets, scriptTokens } from "./editorEditing";
+import { applyEditorChanges, bracketPairs, editorPosition, findLiteral, indentNewline, jsonIssue, markBrackets, scriptTokens } from "./editorEditing";
 import { usePreference } from "../../app/usePreference";
 import { Search, WrapText } from "lucide-react";
 
@@ -27,15 +27,16 @@ export function jsonTokens(text: string) {
   return parts;
 }
 
-export function CodeEditor({ label, value, edit, json, disabled, maxLength, placeholder, stage, variables, snippet }: {
+export function CodeEditor({ label, value, edit, json, disabled, maxLength, placeholder, stage, variables, snippet, scriptWorkspace }: {
   label: string; value: string; edit: (value: string) => void;
   json?: boolean; disabled: boolean; maxLength?: number; placeholder?: string;
   stage?: Stage; variables?: VariableIndex;
   snippet?: { label: string; text: string };
+  scriptWorkspace?: boolean;
 }) {
   const [error, setError] = useState("");
   const [checkedCode, setCheckedCode] = useState("");
-  const [classified, setClassified] = useState<{ code: string; syntax: SyntaxSpan[] }>();
+  const [classified, setClassified] = useState<{ code: string; syntax?: SyntaxSpan[]; issues?: ScriptIssue[] }>();
   const [caret, setCaret] = useState(-1);
   const [search, showSearch] = useState<"find" | "replace">();
   const [query, setQuery] = useState("");
@@ -45,6 +46,7 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
   const findField = useRef<HTMLInputElement>(null);
   const gutter = useRef<HTMLPreElement>(null);
   const paint = useRef<HTMLPreElement>(null);
+  const pendingEdit = useRef<() => void>(undefined);
   const listId = useId();
   const menu = useIntelliSense(value, edit, stage, variables);
   const list = useRef<HTMLDivElement>(null);
@@ -54,6 +56,8 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
   const detail = item?.signature || item?.description ? item : menu.current?.detail;
   const issue = useMemo(() => json && checkedCode === value ? jsonIssue(value) : undefined, [json, checkedCode, value]);
   const issueId = useId();
+  const scriptIssues = scriptWorkspace && classified?.code === value ? classified.issues : undefined;
+  useEffect(() => () => pendingEdit.current?.(), []);
   useEffect(() => {
     if (!json) return;
     const timer = window.setTimeout(() => setCheckedCode(value), 220);
@@ -64,13 +68,13 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
     if (!stage || !value || value.length > 65536) return;
     let cancel: (() => void) | undefined;
     const timer = window.setTimeout(() => {
-      cancel = requestLanguage({ action: "syntax", stage, code: value, position: 0 }, ({ syntax }) => {
-        if (syntax) setClassified({ code: value, syntax });
+      cancel = requestLanguage({ action: "syntax", stage, code: value, position: 0 }, ({ syntax, issues }) => {
+        setClassified({ code: value, syntax, issues });
       });
     }, 140);
     return () => { window.clearTimeout(timer); cancel?.(); };
   }, [value, stage]);
-  function insert(text: string, from: number, to: number, caret = from + text.length) {
+  function insert(text: string, from: number, to: number, caret = from + text.length, selectionEnd = caret) {
     const field = menu.input.current;
     if (!field || disabled || (maxLength !== undefined && value.length - (to - from) + text.length > maxLength)) return;
     menu.dismiss();
@@ -78,8 +82,8 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
     field.setSelectionRange(from, to);
     if (!document.execCommand("insertText", false, text)) {
       edit(value.slice(0, from) + text + value.slice(to));
-      requestAnimationFrame(() => field.setSelectionRange(caret, caret));
-    } else field.setSelectionRange(caret, caret);
+      requestAnimationFrame(() => field.setSelectionRange(caret, selectionEnd));
+    } else field.setSelectionRange(caret, selectionEnd);
     menu.dismiss();
     setError("");
   }
@@ -88,6 +92,22 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
       const formatted = formatJson(value);
       insert(formatted, 0, value.length, Math.min(menu.input.current?.selectionStart ?? 0, formatted.length));
     } catch (cause) { setError(cause instanceof SyntaxError ? "Cannot format this body as strict JSON." : "The formatted body is too large."); }
+  }
+  function editScript(action: "format" | "comment") {
+    const field = menu.input.current;
+    if (!field || !stage || disabled || !value.trim()) return;
+    const { selectionStart, selectionEnd } = field;
+    pendingEdit.current?.();
+    setError("");
+    pendingEdit.current = requestLanguage({ action, stage, code: value, position: selectionStart, end: selectionEnd }, ({ changes }) => {
+      pendingEdit.current = undefined;
+      if (field !== menu.input.current || field.disabled || field.value !== value) return;
+      if (action === "comment" && (field.selectionStart !== selectionStart || field.selectionEnd !== selectionEnd)) return;
+      if (!changes) { setError("Fix JavaScript syntax errors before formatting."); return; }
+      if (!changes.length) return;
+      const next = applyEditorChanges(value, changes, field.selectionStart, field.selectionEnd);
+      insert(next.text, 0, value.length, next.start, next.end);
+    });
   }
   function locate(direction: number) {
     const field = menu.input.current;
@@ -117,7 +137,8 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
   const painted = useMemo(() => parts && match !== undefined ? markBrackets(parts, bracket, match) : parts, [parts, bracket, match]);
   const lines = useMemo(() => Array.from({ length: Math.min(value.split("\n").length, 10000) },
     (_, index) => index + 1).join("\n"), [value]);
-  return <div className="http-editor" onKeyDown={(event) => {
+  const location = editorPosition(value, Math.max(0, caret));
+  return <div className={scriptWorkspace ? "http-editor script-workspace" : "http-editor"} onKeyDown={(event) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const key = event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (key === "f" || key === "h")) {
@@ -125,9 +146,14 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
       event.stopPropagation();
       showSearch(key === "h" && !disabled ? "replace" : "find");
       findField.current?.focus();
-    } else if (event.altKey && event.shiftKey && key === "f" && json && !disabled) {
+    } else if (event.altKey && event.shiftKey && key === "f" && (json || scriptWorkspace) && !disabled) {
       event.preventDefault();
-      format();
+      if (json) format(); else editScript("format");
+    } else if (scriptWorkspace && event.target === menu.input.current && !disabled &&
+      (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "/") {
+      event.preventDefault();
+      event.stopPropagation();
+      editScript("comment");
     } else if (key === "escape" && search) {
       event.preventDefault();
       event.stopPropagation();
@@ -138,6 +164,8 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
     <div className="http-workbench-actions editor-tools">
       {json && <button type="button" className="button" disabled={disabled || !value.trim()}
         title="Format document (Alt + Shift + F)" onClick={format}>Format JSON</button>}
+      {scriptWorkspace && <button type="button" className="button" disabled={disabled || !value.trim()}
+        title="Format JavaScript (Alt + Shift + F)" onClick={() => editScript("format")}>Format JavaScript</button>}
       {snippet && <button type="button" className="button" disabled={disabled || !!value.trim()}
         onClick={() => insert(snippet.text, 0, value.length)}>{snippet.label}</button>}
       <button type="button" className="icon-button" title="Find in editor (Ctrl/Command + F)" aria-label="Find in editor"
@@ -165,7 +193,7 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
       {searchStatus && <span className="http-hint" role="status">{searchStatus}</span>}
     </div>}
     {(error || issue) && <p className="http-hint http-failed" role="status" id={issueId}>{error || issue}</p>}
-    <div className="code-editor" data-wrap={wrap} data-invalid={!!issue || undefined}>
+    <div className="code-editor" data-wrap={wrap} data-invalid={!!issue || !!scriptIssues?.length || undefined}>
       <pre className="code-gutter" aria-hidden="true" ref={gutter}>{lines}</pre>
       <div className="code-editing-area">
         {painted && <pre className="http-code code-paint" aria-hidden="true" ref={paint}>
@@ -173,7 +201,8 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
         </pre>}
         <textarea className="http-code code-input" ref={menu.input} data-highlight={!!painted && !!value} aria-label={label}
           value={value} disabled={disabled} maxLength={maxLength} placeholder={placeholder}
-          aria-invalid={!!issue || undefined} aria-describedby={error || issue ? issueId : undefined}
+          aria-invalid={!!issue || !!scriptIssues?.length || undefined}
+          aria-describedby={error || issue || scriptIssues?.length ? issueId : undefined}
           aria-autocomplete={stage || variables ? "list" : undefined}
           aria-controls={anchor && item ? listId : undefined}
           aria-activedescendant={anchor && item ? listId + "-" + menu.selected : undefined}
@@ -185,7 +214,7 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
           }}
           onCompositionEnd={(event) => menu.schedule(event.currentTarget.value, event.currentTarget.selectionStart)}
           onSelect={({ currentTarget }) => {
-            if (currentTarget.value === value) setCaret(currentTarget.selectionStart === currentTarget.selectionEnd ? currentTarget.selectionEnd : -1);
+            if (currentTarget.value === value) setCaret(currentTarget.selectionEnd);
           }}
           onKeyDown={(event) => {
             menu.keyDown(event);
@@ -222,5 +251,21 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
         </div>}
       </div>
     </div>
+    {scriptWorkspace && <div className="script-editor-status">
+      <span>JavaScript</span><span>Ln {location.line}, Col {location.column}</span>
+    </div>}
+    {!!scriptIssues?.length && <div id={error || issue ? undefined : issueId} className="script-issues" aria-label="JavaScript syntax errors">
+      {scriptIssues.map(({ start, length, message }, index) => {
+        const { line, column } = editorPosition(value, start);
+        return <button className="http-tab http-failed" type="button" key={index} disabled={disabled} onClick={() => {
+          const field = menu.input.current;
+          if (!field) return;
+          field.focus();
+          field.setSelectionRange(start, start + length);
+          const lineHeight = Number.parseFloat(getComputedStyle(field).lineHeight);
+          if (wrap === "off" && Number.isFinite(lineHeight)) field.scrollTop = Math.max(0, (line - 3) * lineHeight);
+        }}><code>{line}:{column}</code> {message}</button>;
+      })}
+    </div>}
   </div>;
 }

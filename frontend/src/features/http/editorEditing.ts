@@ -1,4 +1,28 @@
-import type { SyntaxSpan } from "./autocomplete/protocol.ts";
+import type { Edit, SyntaxSpan } from "./autocomplete/protocol.ts";
+
+export function editorPosition(text: string, offset: number) {
+  const before = text.slice(0, offset);
+  return { line: before.split("\n").length, column: before.length - before.lastIndexOf("\n") };
+}
+
+export function applyEditorChanges(text: string, changes: Edit[], start: number, end: number) {
+  let result = "";
+  let offset = 0;
+  let selectionStart = start;
+  let selectionEnd = end;
+  const adjust = (position: number, selection: number, change: Edit) => {
+    if (position < change.start) return selection;
+    if (position < change.end) return selection + change.start - position + change.text.length;
+    return selection + change.text.length - (change.end - change.start);
+  };
+  for (const change of [...changes].sort((first, second) => first.start - second.start)) {
+    result += text.slice(offset, change.start) + change.text;
+    offset = change.end;
+    selectionStart = adjust(start, selectionStart, change);
+    selectionEnd = adjust(end, selectionEnd, change);
+  }
+  return { text: result + text.slice(offset), start: selectionStart, end: selectionEnd };
+}
 
 export function findLiteral(text: string, query: string, position: number, backwards = false) {
   if (!query) return;

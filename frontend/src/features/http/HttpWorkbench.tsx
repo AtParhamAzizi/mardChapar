@@ -1,4 +1,4 @@
-import { ChevronDown, Columns2, Ellipsis, Plus, Save, Send, Square, Terminal } from "lucide-react";
+import { ChevronDown, Columns2, Ellipsis, PanelRight, Plus, Save, Send, Square, Terminal } from "lucide-react";
 import { useNumericPreference, usePreference } from "../../app/usePreference";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
@@ -20,13 +20,14 @@ import { queryFromUrl } from "./requestUrl";
 import { ExecutionFailure, ExecutionStatus } from "./ExecutionFeedback";
 import { resendingRequiresConfirmation } from "./requestFailures";
 import { CollectionDialog } from "./CollectionDialogs";
+import { RequestTools, type RequestTool } from "./RequestTools";
 
 const standardMethods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE"];
 const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
-const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Scripts", "Variables", "Environments", "Settings", "Code"] as const;
+const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Scripts", "Environments", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 function RequestVariableList({ request, variables, environment }: {
@@ -45,7 +46,8 @@ function RequestVariableList({ request, variables, environment }: {
   </details>;
 }
 
-export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNew, onSave, busy, focusUrl, showConsole, onActions }: {
+export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNew, onSave, busy, focusUrl, requestTool,
+  showTools, openTool, toggleTools, onActions }: {
   workspaceId: number;
   session: HttpSession;
   update: (patch: Partial<HttpSession>) => void;
@@ -55,7 +57,10 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
   onSave: () => void;
   busy: boolean;
   focusUrl: boolean;
-  showConsole: number;
+  requestTool: RequestTool;
+  showTools: boolean;
+  openTool: (tool: RequestTool) => void;
+  toggleTools: () => void;
   onActions: () => void;
 }) {
   const [section, setSection] = useState<(typeof sections)[number]>("Query");
@@ -64,7 +69,6 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
   const [split, setSplit] = useNumericPreference("workbenchSplit", 52, 32, 68);
   const [responsePanel, setResponsePanel] = usePreference("responsePanel", "shown", ["shown", "hidden"] as const);
   const showResponse = responsePanel === "shown";
-  useEffect(() => { if (showConsole) setResponsePanel("shown"); }, [showConsole, setResponsePanel]);
   const panels = useRef<HTMLDivElement>(null);
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
   const [fileError, setFileError] = useState("");
@@ -74,6 +78,16 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
   const [capturedText, setCapturedText] = useState<string>();
   const [capturedName, setCapturedName] = useState("");
   const [confirmResend, setConfirmResend] = useState(false);
+  const [focusTool, setFocusTool] = useState(false);
+  useEffect(() => {
+    if (!focusTool || !showTools) return;
+    document.querySelector<HTMLButtonElement>('#workbench-tools [aria-selected="true"]')?.focus();
+    setFocusTool(false);
+  }, [focusTool, showTools, requestTool]);
+  function revealTool(tool: RequestTool) {
+    openTool(tool);
+    setFocusTool(true);
+  }
   const filePicker = useRef<HTMLInputElement>(null);
   const urlField = useRef<HTMLInputElement>(null);
   useEffect(() => { if (focusUrl) urlField.current?.focus(); }, [focusUrl]);
@@ -119,12 +133,17 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
             disabled={sending || busy} onClick={onActions}><Ellipsis size={17} aria-hidden="true" /></button>
           <button className="icon-button layout-toggle" type="button" aria-label="Side-by-side response" title="Side-by-side response"
             aria-pressed={layout === "side"} onClick={() => setLayout(layout === "side" ? "stacked" : "side")}><Columns2 size={17} /></button>
+          <button type="button" className="icon-button" aria-expanded={showTools} aria-controls={showTools ? "workbench-tools" : undefined}
+            aria-label={showTools ? "Hide request tools" : "Show request tools"}
+            title={showTools ? "Hide request tools" : "Show request tools"} onClick={toggleTools}><PanelRight size={17} /></button>
           <button type="button" className="button" aria-expanded={showResponse} aria-controls="workbench-response"
             onClick={() => setResponsePanel(responsePanel === "shown" ? "hidden" : "shown")}>
             {showResponse ? "Hide response" : "Show response"}
           </button>
         </div>
       </div>
+      <div className="workbench-layout" data-tools={showTools} data-side={showResponse && layout === "side"}>
+      <div className="workbench-main">
       <div className="workbench-panels" data-layout={showResponse ? layout : "stacked"} ref={panels}
         style={{ gridTemplateColumns: showResponse && layout === "side" ? `minmax(0, ${split}fr) 9px minmax(0, ${100 - split}fr)` : undefined }}>
       <div className="workbench-request">
@@ -166,7 +185,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
           <ul className="http-variable-review">{urlReferences.map(({ name, source, issue, overrides }) => <li key={name}>
             <code>{`{{${name}}}`}</code><span>{source}{overrides ? " · overrides environment" : ""}{issue ? ` · ${issue}` : ""}</span>
             {source === "Active environment" ? <button className="http-tab" type="button" onClick={() => setSection("Environments")}>View environment</button>
-              : source !== "Dynamic" && <button className="http-tab" type="button" onClick={() => setSection("Variables")}>View variables</button>}
+              : source !== "Dynamic" && <button className="http-tab" type="button" onClick={() => revealTool("Variables")}>View variables</button>}
           </li>)}</ul>
         </details>}
         {session.execution && <ExecutionStatus execution={session.execution} />}
@@ -240,7 +259,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
           <CodeEditor key={script} label={`${script} JavaScript`}
               value={isBefore ? before : after} edit={(value) => update(isBefore ? { before: value } : { after: value })}
               placeholder={isBefore ? 'mc.setvariable("name", "Ada");' : 'mc.test("Status is 200", () => mc.response.status === 200);'}
-              stage={isBefore ? "before" : "after"} variables={completionVariables}
+              stage={isBefore ? "before" : "after"} variables={completionVariables} scriptWorkspace
               snippet={isBefore ? { label: "Insert variable script", text: 'mc.setvariable("name", "Ada");' } : undefined}
               maxLength={65536} disabled={sending} />
             {!isBefore && <button className="button self-start" type="button"
@@ -250,10 +269,6 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
             </button>}
           </div>
         )}
-        {section === "Variables" && <div className="http-editor">
-          <RequestVariableList request={request} variables={variables} environment={environmentVariables} />
-          <SessionVariables variables={variables} disabled={sending} onChange={(next) => update({ variables: next })} />
-        </div>}
         {section === "Environments" && <EnvironmentEditor environments={session.environments} active={session.activeEnvironment}
           overrides={variables} disabled={sending} onChange={(environments, activeEnvironment) => update({ environments, activeEnvironment })} />}
         {section === "Code" && <>
@@ -342,10 +357,19 @@ export function HttpWorkbench({ workspaceId, session, update, send, cancel, onNe
           if (bounds) setSplit(Math.max(32, Math.min(68, Math.round((event.clientX - bounds.left) / bounds.width * 100))));
         }} />}
       <div id="workbench-response" hidden={!showResponse}>
-      <ResponseInspector workspaceId={workspaceId} output={sending ? null : session.output} sending={sending} showConsole={showConsole}
+      <ResponseInspector workspaceId={workspaceId} output={sending ? null : session.output} sending={sending} onViewTests={() => revealTool("Tests")}
         requestId={session.saved?.id} captureAllowed={!sending && session.responseRequestId === session.saved?.id && !!session.saved}
         onCapture={setCapturedText} />
       </div>
+      </div>
+      </div>
+      {showTools && <RequestTools id="workbench-tools" active={requestTool} select={openTool} sending={sending}
+        reports={sending ? undefined : session.output?.reports}
+        previous={session.lastAttempt?.failure?.code === "REQUEST_CANCELLED"}
+        variables={<>
+          <RequestVariableList request={request} variables={variables} environment={environmentVariables} />
+          <SessionVariables variables={variables} disabled={sending} onChange={(next) => update({ variables: next })} />
+        </>} />}
       </div>
       {capturedName && <p role="status" className="http-hint">Saved session variable <code>{`{{${capturedName}}}`}</code>.</p>}
       {confirmResend && <CollectionDialog title="Send this request again?" busy={false} onClose={() => setConfirmResend(false)}>

@@ -4,7 +4,7 @@ const failureHints = {
   prepare: ["Request setup", "Check the URL, method, variable values, and request settings."],
   beforeScript: ["Pre-request script", "Open Pre-request and check script errors or console output."],
   exchange: ["Sending or reading the request", "Check that the server is reachable and that the URL uses the right scheme. For a private HTTPS server, verify the certificate and CA. Check the timeout and HTTP version in Settings."],
-  afterScript: ["Post-response script", "The response is available. Check the Post-response script and Tests & logs."],
+  afterScript: ["Post-response script", "The response is available. Check the Post-response script, Console Logs, and Tests."],
   complete: ["Completed", ""],
 } satisfies Record<HttpOutput["phase"], [string, string]>;
 
