@@ -4,7 +4,11 @@
 
 mardChapar is an offline-first API development platform built incrementally. The desktop opens to the **HTTP client**, where you can send standard or custom HTTP methods, edit query parameters, headers and bodies, inspect responses, and run JavaScript checks.
 
-Switch between **Black Crimson** and **White Crimson** with the toolbar toggle or the previews under **Settings → Liquid Glass**. mardChapar saves your choice locally.
+Switch between **Black Crimson** and **White Crimson** from the toolbar or **Settings → Appearance**. mardChapar saves your choice, sidebar mode, split orientation, and response wrapping locally.
+
+Press **Ctrl/Cmd+K** to open the command palette. Use **Ctrl/Cmd+Shift+T** to add a request tab, **Ctrl/Cmd+Shift+D** to duplicate it, **Ctrl/Cmd+Enter** to send, and **Ctrl/Cmd+S** to save. Use **Ctrl+Tab** or **Ctrl+Shift+Tab** to switch request tabs.
+
+The response viewer offers **Pretty**, **Raw**, and a collapsible **Preview** for complete JSON. Use the split button on a wide window to place the request and response side by side, then drag the divider or focus it and use the arrow keys. In **Collections**, drag a saved request onto another collection or use its **Move** action. **History** keeps up to 100 attempts per workspace while the app is open; it omits URLs and payloads.
 
 ## Quick start: Send, save, and test
 

@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { HttpOutput } from "../../services/http";
+import { Braces, Copy, Search, WrapText } from "lucide-react";
+import { usePreference } from "../../app/usePreference";
+import type { HttpOutput, Json } from "../../services/http";
 import { ResponseExamples } from "./ResponseExamples";
 import { ResponseTable } from "./ResponseTable";
 import { RequestDiagnostics } from "./RequestDiagnostics";
+import { jsonTokens } from "./CodeEditor";
+import { JsonTree } from "./JsonTree";
+import { formatJson } from "./formatJson";
 
 type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
 const searchLimit = 2000;
 
-function SearchableBody({ body, onCapture }: { body: string; onCapture?: (value: string) => void }) {
+function SearchableBody({ body, syntax, onCapture }: { body: string; syntax: boolean; onCapture?: (value: string) => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const preview = useRef<HTMLPreElement>(null);
   const highlight = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState("");
+  const [wrap, setWrap] = usePreference("responseWrap", "off", ["off", "on"] as const);
+  const [copyStatus, setCopyStatus] = useState("");
+  const tokens = useMemo(() => syntax ? jsonTokens(body) : undefined, [body, syntax]);
   const { matches, capped } = useMemo(() => {
     const matches: { start: number; end: number }[] = [];
     if (query) {
@@ -52,6 +60,7 @@ function SearchableBody({ body, onCapture }: { body: string; onCapture?: (value:
   };
   return <>
     <div className="http-response-search">
+      <Search size={15} aria-hidden="true" />
       <input type="search" className="http-input" aria-label="Search response body" placeholder="Find in body"
         maxLength={256} value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
         onKeyDown={(event) => {
@@ -63,11 +72,31 @@ function SearchableBody({ body, onCapture }: { body: string; onCapture?: (value:
       <span className="http-hint" role="status">{query && (active ?
         (activeIndex + 1).toLocaleString() + " of " + matches.length.toLocaleString() + (capped ? "+ matches" : " matches") :
         "No matches")}</span>
+      <div className="response-text-actions">
+        <button type="button" className="icon-button" aria-label="Wrap response lines" title="Wrap lines"
+          aria-pressed={wrap === "on"} onClick={() => setWrap(wrap === "on" ? "off" : "on")}><WrapText size={16} /></button>
+        <button type="button" className="icon-button" aria-label="Copy response body" title="Copy response body" onClick={async () => {
+          try { await navigator.clipboard.writeText(body); setCopyStatus("Body copied."); }
+          catch {
+            if (preview.current) {
+              const range = document.createRange();
+              range.selectNodeContents(preview.current);
+              const selection = window.getSelection();
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+            }
+            setCopyStatus("Use your system shortcut to copy the selected body.");
+          }
+        }}><Copy size={15} /></button>
+      </div>
     </div>
-    <pre className="http-code http-preview" aria-label="Response body" tabIndex={0} ref={preview}
+    <pre className="http-code http-preview" data-wrap={wrap} aria-label="Response body" tabIndex={0} ref={preview}
       onMouseUp={onCapture ? readSelection : undefined} onKeyUp={onCapture ? readSelection : undefined}>
-      {active ? <>{body.slice(0, active.start)}<mark ref={highlight}>{body.slice(active.start, active.end)}</mark>{body.slice(active.end)}</> : body}
+      {active ? <>{body.slice(0, active.start)}<mark ref={highlight}>{body.slice(active.start, active.end)}</mark>{body.slice(active.end)}</>
+        : tokens ? tokens.map(({ value, kind }, index) => kind ? <span className={`token-${kind}`} key={index}>{value}</span> : value)
+        : body}
     </pre>
+    {copyStatus && <p className="http-hint" role="status">{copyStatus}</p>}
     {onCapture && <button className="button self-start" type="button" disabled={!selected}
       onClick={() => onCapture(selected)}>Save selection as variable</button>}
   </>;
@@ -78,14 +107,18 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
   onCapture: (value: string) => void;
 }) {
   const [panel, setPanel] = useState<Panel>("Body");
-  const [raw, setRaw] = useState(false);
+  const [mode, setMode] = useState<"Pretty" | "Raw" | "Preview">("Pretty");
   const response = output?.response ?? undefined;
-  const isJson = response?.headers.some(({ name, value }) => name === "content-type" && value.includes("json"));
+  const contentType = response?.headers.find(({ name }) => name.toLowerCase() === "content-type")?.value;
+  const parsed = useMemo((): { value: Json; pretty: string } | undefined => {
+    if (!response || response.binary || response.truncated || !contentType?.toLowerCase().includes("json")) return;
+    try {
+      const value = JSON.parse(response.body) as Json;
+      return { value, pretty: formatJson(response.body) };
+    } catch { return undefined; }
+  }, [response, contentType]);
   const cookies = response?.headers.filter(({ name }) => name === "set-cookie") ?? [];
-  const displayBody = useMemo(() => {
-    if (!response || raw || !isJson || response.binary || response.truncated) return response?.body;
-    try { return JSON.stringify(JSON.parse(response.body), null, 2); } catch { return response.body; }
-  }, [response, raw, isJson]);
+  const displayBody = mode === "Pretty" && parsed ? parsed.pretty : response?.body;
   const reports = output?.reports ?? [];
   const tests = reports.flatMap((report) => report.tests);
   const hasOutput = !!response || reports.length > 0;
@@ -104,10 +137,15 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
           {response.httpVersion && <span>{response.httpVersion}</span>}
           <span>{response.elapsedMs.toLocaleString()} ms</span>
           <span>{response.previewBytes.toLocaleString()} B{response.truncated ? " preview" : ""}</span>
+          {contentType && <span title={contentType}>{contentType.split(";")[0]}</span>}
           {tests.length > 0 && <span className={failed ? "http-failed" : "http-passed"}>{tests.length - failed}/{tests.length} tests passed</span>}
         </div>}
       </div>
-      {!output && panel !== "Examples" && <p className="http-hint" role="status">{sending ? "Sending request…" : "Send a request to inspect its real response."}</p>}
+      {!output && panel !== "Examples" && <div className="response-empty" role="status">
+        <Braces size={25} strokeWidth={1.4} aria-hidden="true" />
+        <strong>{sending ? "Sending request…" : "No response yet"}</strong>
+        {!sending && <span>Send a request to inspect its response. <kbd>Ctrl/⌘ Enter</kbd></span>}
+      </div>}
       {panels.length > 0 && <div className="http-tabs" role="group" aria-label="Response sections">
             {panels.map((name) => <button className="http-tab" key={name} type="button"
               aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}
@@ -122,9 +160,15 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
               {response.binary ? "Binary response displayed as hex. " : ""}
               {response.truncated ? "Only the beginning of the response is available." : ""}
             </p>}
-            {isJson && !response.truncated && !response.binary &&
-              <label className="http-raw"><input type="checkbox" checked={raw} onChange={(event) => setRaw(event.target.checked)} /> Raw JSON</label>}
-            {displayBody ? <SearchableBody key={raw ? "raw" : "formatted"} body={displayBody} onCapture={response.binary || sending ? undefined : onCapture} /> :
+            <div className="response-modes" role="group" aria-label="Response body format">
+              {(["Pretty", "Raw", "Preview"] as const).map((item) =>
+                <button type="button" className="http-tab" key={item} aria-pressed={mode === item}
+                  disabled={item === "Preview" && !parsed} onClick={() => setMode(item)}>{item}</button>)}
+            </div>
+            {mode === "Preview" && parsed ? <div className="json-tree" aria-label="JSON preview" key={response.body}>
+              <JsonTree value={parsed.value} />
+            </div> : displayBody ? <SearchableBody key={mode} body={displayBody} syntax={mode === "Pretty" && !!parsed}
+              onCapture={response.binary || sending ? undefined : onCapture} /> :
               <p className="http-hint">The response has no body.</p>}
           </> : <p className="http-hint">No HTTP response was received.</p>)}
           {panel === "Headers" && (response?.headers.length ? (

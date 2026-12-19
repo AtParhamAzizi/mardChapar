@@ -1,4 +1,5 @@
-import { Plus, Save, Send, Terminal } from "lucide-react";
+import { ChevronDown, Columns2, Plus, Save, Send, Terminal } from "lucide-react";
+import { usePreference } from "../../app/usePreference";
 import { useMemo, useRef, useState } from "react";
 import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
@@ -11,6 +12,7 @@ import { enabledEnvironmentValues } from "./variableValues";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
+import { CodeEditor } from "./CodeEditor";
 import { hasDraftEdits, type HttpSession } from "./useHttpSessions";
 import "./http.css";
 
@@ -19,7 +21,7 @@ const bodyModes: [BodyMode, string][] = [
   ["none", "None"], ["json", "JSON"], ["text", "Text"], ["xml", "XML"], ["html", "HTML"],
   ["javascript", "JavaScript"], ["form", "URL-encoded"], ["binary", "Binary file"],
 ];
-const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Pre-request", "Post-response", "Variables", "Environments", "Settings", "Code"] as const;
+const sections = ["Query", "Path", "Authorization", "Headers", "Body", "Scripts", "Variables", "Environments", "Settings", "Code"] as const;
 const statusTest = 'mc.test("Status is 200", () => mc.response.status === 200);';
 
 function RequestVariableList({ request, variables, environment }: {
@@ -48,6 +50,10 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   busy: boolean;
 }) {
   const [section, setSection] = useState<(typeof sections)[number]>("Query");
+  const [script, setScript] = useState<"Pre-request" | "Post-response">("Pre-request");
+  const [layout, setLayout] = usePreference("workbenchLayout", "stacked", ["stacked", "side"] as const);
+  const [split, setSplit] = useState(52);
+  const panels = useRef<HTMLDivElement>(null);
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
   const [fileError, setFileError] = useState("");
   const [caError, setCaError] = useState("");
@@ -61,7 +67,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const activeEnvironment = session.environments.find(({ name }) => name === session.activeEnvironment);
   const environmentVariables = useMemo(() => enabledEnvironmentValues(activeEnvironment), [activeEnvironment]);
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
-  const isBefore = section === "Pre-request";
+  const isBefore = script === "Pre-request";
 
   async function clearCookies() {
     setClearingCookies(true);
@@ -77,9 +83,9 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
 
   return (
     <div className="http-workbench">
-      <div className="section-heading">
-        <div><div className="eyebrow http-eyebrow">REQUEST LAB</div><h1>HTTP client</h1>
-          <p>Build requests, inspect responses, and test them with JavaScript.</p></div>
+      <div className="request-toolbar">
+        <div className="request-title"><h1>HTTP client</h1>
+          {session.saved && <span title={session.saved.name}>{session.saved.name}</span>}</div>
         <div className="http-workbench-actions">
           <button className="button" type="button" disabled={sending || busy} onClick={onNew}>
             <Plus size={16} aria-hidden="true" /> New request
@@ -87,15 +93,20 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
           <button className="button" type="button" disabled={sending || busy || !request.url.trim()} onClick={onSave}>
             <Save size={16} aria-hidden="true" /> Save request
           </button>
+          <button className="icon-button layout-toggle" type="button" aria-label="Side-by-side response" title="Side-by-side response"
+            aria-pressed={layout === "side"} onClick={() => setLayout(layout === "side" ? "stacked" : "side")}><Columns2 size={17} /></button>
         </div>
       </div>
-      <section className="http-card" aria-label="HTTP request">
+      <div className="workbench-panels" data-layout={layout} ref={panels}
+        style={{ gridTemplateColumns: layout === "side" ? `minmax(0, ${split}fr) 9px minmax(0, ${100 - split}fr)` : undefined }}>
+      <div className="workbench-request">
+      <section className="http-card request-panel" aria-label="HTTP request">
         {session.activeEnvironment && <p className="http-hint">Environment: <strong>{session.activeEnvironment}</strong></p>}
         {session.saved && <p className="http-saved-label">
           <strong>{session.saved.name}</strong> · {hasDraftEdits(session) ? "Unsaved edits" : "Saved locally"}
         </p>}
         <form className="http-send" onSubmit={(event) => { event.preventDefault(); if (!clearingCookies) send(); }}>
-          <select className="http-input http-method" aria-label="HTTP method" value={custom ? "custom" : request.method}
+          <div className="http-method-wrap"><select className="http-input http-method" aria-label="HTTP method" value={custom ? "custom" : request.method}
             disabled={sending} onChange={(event) => {
               const value = event.target.value;
               setCustom(value === "custom");
@@ -103,7 +114,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
             }}>
             {standardMethods.map((method) => <option key={method}>{method}</option>)}
             <option value="custom">Custom</option>
-          </select>
+          </select><ChevronDown size={13} aria-hidden="true" /></div>
           {custom && <input className="http-input http-custom" aria-label="Custom HTTP method" placeholder="PROPFIND"
             value={request.method} onChange={(event) => patchRequest({ method: event.target.value })}
             required maxLength={32} disabled={sending} />}
@@ -114,7 +125,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         </form>
         <div className="http-tabs" role="group" aria-label="Request sections">
           {sections.map((name) => <button className="http-tab" key={name} type="button"
-            aria-pressed={section === name} onClick={() => setSection(name)}>{name}</button>)}
+            aria-pressed={section === name} onClick={() => setSection(name)}>{name === "Query" ? "Params" : name}</button>)}
         </div>
         {section === "Query" && <RequestFields title="Query parameters" fields={request.query}
           disabled={sending} onChange={(query) => patchRequest({ query })} />}
@@ -163,15 +174,20 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
               spellCheck={false} disabled={sending} />}
           </div>
         )}
-        {(isBefore || section === "Post-response") && (
+        {section === "Scripts" && (
           <div className="http-editor">
+            <div className="response-modes" role="group" aria-label="Script stage">
+              {(["Pre-request", "Post-response"] as const).map((stage) =>
+                <button type="button" className="http-tab" key={stage} aria-pressed={script === stage}
+                  onClick={() => setScript(stage)}>{stage}</button>)}
+            </div>
             <p className="http-hint"><Terminal size={15} aria-hidden="true" />{isBefore
               ? "Runs before Send. Set variables or edit mc.request."
               : "Runs after a response arrives. Read mc.response and assert with mc.test()."}</p>
-            <textarea className="http-input http-code" aria-label={`${section} JavaScript`}
-              value={isBefore ? before : after} onChange={(event) => update(isBefore ? { before: event.target.value } : { after: event.target.value })}
+          <CodeEditor key={script} label={`${script} JavaScript`}
+              value={isBefore ? before : after} edit={(value) => update(isBefore ? { before: value } : { after: value })}
               placeholder={isBefore ? 'mc.setvariable("name", "Ada");' : 'mc.test("Status is 200", () => mc.response.status === 200);'}
-              spellCheck={false} maxLength={65536} disabled={sending} />
+              maxLength={65536} disabled={sending} />
             {!isBefore && <button className="button self-start" type="button"
               disabled={sending || after.includes(statusTest) || after.length + statusTest.length + 2 > 65536}
               onClick={() => update({ after: after.trim() ? `${after}\n\n${statusTest}` : statusTest })}>
@@ -239,9 +255,24 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
       </section>
       {session.error && <p role="alert" className="error">{session.error}</p>}
       {session.output?.analyticsWarning && <p role="status" className="http-hint">{session.output.analyticsWarning}</p>}
+      </div>
+      {layout === "side" && <div className="workbench-divider" role="separator" aria-label="Resize request and response"
+        aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={split} tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          setSplit((value) => Math.max(32, Math.min(68, value + (event.key === "ArrowLeft" ? -2 : 2))));
+        }}
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={(event) => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const bounds = panels.current?.getBoundingClientRect();
+          if (bounds) setSplit(Math.max(32, Math.min(68, Math.round((event.clientX - bounds.left) / bounds.width * 100))));
+        }} />}
       <ResponseInspector workspaceId={workspaceId} output={session.output} sending={sending}
         requestId={session.saved?.id} captureAllowed={session.responseRequestId === session.saved?.id && !!session.saved}
         onCapture={setCapturedText} />
+      </div>
       {capturedName && <p role="status" className="http-hint">Saved session variable <code>{`{{${capturedName}}}`}</code>.</p>}
       {capturedText !== undefined && <VariableCapture value={capturedText} variables={variables}
         onClose={() => setCapturedText(undefined)} onSave={(next, name) => {

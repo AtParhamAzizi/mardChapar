@@ -16,9 +16,9 @@ export function Settings({ state, busy, setTheme }: {
     <section className="section">
       <div className="section-heading"><div><h1>Settings</h1><p>Preferences for this device.</p></div></div>
       <div className="setting-card">
-        <h2>Liquid Glass</h2>
+        <h2>Appearance</h2>
         <p>Choose a palette for the desktop workspace.</p>
-        <div className="theme-options" role="group" aria-label="Liquid Glass palettes">
+        <div className="theme-options" role="group" aria-label="Desktop palettes">
           {palettes.map(({ value, label, Icon }) => (
             <button key={value} className="theme-option" type="button"
               aria-pressed={state.theme === value} onClick={() => setTheme(value)} disabled={busy}>

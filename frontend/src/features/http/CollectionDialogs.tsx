@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Collection, SavedRequest, SaveRequest } from "../../services/collections";
 
-export function CollectionDialog({ title, busy, onClose, children }: {
-  title: string; busy: boolean; onClose: () => void; children: ReactNode;
+export function CollectionDialog({ title, busy, onClose, children, className }: {
+  title: string; busy: boolean; onClose: () => void; children: ReactNode; className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
@@ -12,7 +12,7 @@ export function CollectionDialog({ title, busy, onClose, children }: {
     return () => element?.close();
   }, []);
   return (
-    <dialog ref={dialog} aria-labelledby={label} onCancel={(event) => {
+    <dialog ref={dialog} className={className} aria-labelledby={label} onCancel={(event) => {
       event.preventDefault();
       if (!busy) onClose();
     }}>

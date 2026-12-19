@@ -27,6 +27,9 @@ export function RequestFields({ title, fields, onChange, disabled, hint, headerC
       {headerControls && <datalist id={suggestionsId}>
         {headerNames.map((name) => <option key={name} value={name} />)}
       </datalist>}
+      {fields.length > 0 && <div aria-hidden="true" className={`http-field-row field-head${headerControls ? " http-header-row" : ""}`}>
+        {headerControls && <span />}<span>Name</span><span>Value</span><span />
+      </div>}
       {fields.map(({ name, value, disabled: omitted }, index) => (
         <div className={headerControls ? "http-field-row http-header-row" : "http-field-row"} key={index}>
           {headerControls && <input className="http-header-toggle" type="checkbox" checked={!omitted} disabled={disabled}

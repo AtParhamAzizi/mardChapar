@@ -83,6 +83,10 @@ class Desktop:
     def button(self, text, scope=""):
         self.click(f'{scope}//button[normalize-space(.)="{text}"]', "xpath")
 
+    def script_stage(self, stage):
+        self.button("Scripts")
+        self.button(stage)
+
     def type(self, selector, text, clear=False):
         element = wait_until(lambda: self.find(selector))
         prefix = f'{self.path}/element/{element[ELEMENT]}'
@@ -332,13 +336,13 @@ def verify_http(app):
     with echo_server() as origin:
         app.heading("HTTP client")
         app.type('[aria-label="Request URL"]', origin + "/{{route}}")
-        app.button("Pre-request")
+        app.script_stage("Pre-request")
         app.type('[aria-label="Pre-request JavaScript"]', (
             'mc.setvariable("route", "hello"); mc.setHeader("X-Demo", "loopback"); '
             'mc.request.method = "POST"; mc.request.bodyMode = "text"; mc.request.body = "payload"; '
             'mc.request.headers.push({name: "X-Tag", value: "first"}, {name: "X-Tag", value: ""});'
         ))
-        app.button("Post-response")
+        app.script_stage("Post-response")
         app.type('[aria-label="Post-response JavaScript"]', (
             'mc.test("Echo received", () => mc.response.status === 200 && '
             'mc.response.json().method === "POST" && mc.response.json().body === "payload"); '
@@ -375,9 +379,9 @@ def verify_http(app):
                    "post-response test passing")
         app.button("Variables")
         assert "{{from_echo}}" in app.js("return document.querySelector('.http-variables').textContent")
-        app.button("Pre-request")
+        app.script_stage("Pre-request")
         app.type('[aria-label="Pre-request JavaScript"]', 'mc.assert(mc.getvariable("from_echo") === "loopback");', clear=True)
-        app.button("Post-response")
+        app.script_stage("Post-response")
         app.type('[aria-label="Post-response JavaScript"]', 'mc.test("Chained request", () => mc.response.json().path === "/loopback");', clear=True)
         app.type('[aria-label="Request URL"]', origin + "/{{from_echo}}", clear=True)
         app.button("Send")
@@ -407,7 +411,7 @@ def save_quick_start(app, origin):
     app.type('dialog input[name="collection-name"]', "Getting started")
     app.button("Save request", "//dialog")
     wait_until(lambda: app.js("return document.querySelector('.http-saved-label')?.textContent") == "Local greeting · Saved locally")
-    app.button("Post-response")
+    app.script_stage("Post-response")
     app.type('[aria-label="Post-response JavaScript"]',
              'mc.assert(mc.response.json().path === "/quick/Ada%2FBea", "Expected an encoded path");')
     app.button("Insert status 200 test")
@@ -435,7 +439,7 @@ def reopen_quick_start(app, origin):
     preview = '[aria-label="cURL command"]'
     wait_until(lambda: app.find(preview), "cURL with saved request settings")
     assert "--http1.1" in app.js("return document.querySelector(" + json.dumps(preview) + ").value")
-    app.button("Post-response")
+    app.script_stage("Post-response")
     assert 'mc.test("Status is 200"' in app.js("""return document.querySelector('[aria-label="Post-response JavaScript"]').value""")
     app.button("Send")
     verify_status_test(app, "saved status test passing after relaunch")
@@ -629,7 +633,7 @@ def verify_tls_authorization(app):
 
             def verify_rejected(description):
                 app.button("Send")
-                wait_until(lambda: "TLS certificate" in (app.js("return document.querySelector('.http-workbench > [role=alert]')?.textContent") or ""), description)
+                wait_until(lambda: "TLS certificate" in (app.js("return document.querySelector('.workbench-request > [role=alert]')?.textContent") or ""), description)
                 assert not app.find('[aria-label="Response body"]')
 
             verify_rejected("private CA rejected before selection")
@@ -924,10 +928,11 @@ def verify_response_tools(app, origin):
 
 
 def verify_environments(app, origin):
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
     app.button("New request")
     app.button("Discard edits", "//dialog")
     app.type('[aria-label="Request URL"]', origin + "/{{env_target}}")
-    app.button("Environments")
+    app.button("Environments", "//*[@aria-label='HTTP request']")
 
     def scroll_to(selector):
         app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center'}})")
@@ -960,7 +965,7 @@ def verify_environments(app, origin):
     scroll_to('[aria-label="Remove variable env_target"]')
     app.click('[aria-label="Remove variable env_target"]')
     expect_path("/local")
-    app.button("Pre-request")
+    app.script_stage("Pre-request")
     app.type('[aria-label="Pre-request JavaScript"]',
              'mc.assert(mc.getvariable("env_target") === "local"); mc.setvariable("env_target", "preview");')
     app.button("Code")
@@ -972,9 +977,9 @@ def verify_environments(app, origin):
     assert not app.find('[aria-label="Remove variable env_target"]'), "Preview wrote a session variable"
     app.click('[aria-label="Request variables"] summary')
     assert "Active environment" in app.js("""return document.querySelector('[aria-label="Request variables"] ul').innerText""")
-    app.button("Pre-request")
+    app.script_stage("Pre-request")
     app.type('[aria-label="Pre-request JavaScript"]', "mc.assert(true);", clear=True)
-    app.button("Environments")
+    app.button("Environments", "//*[@aria-label='HTTP request']")
     app.type('.http-editor input[maxlength="128"]', "private_value")
     app.type('.http-editor input[type="password"]', "omit-this-value")
     app.js("document.querySelector('.http-editor input[type=password]').form.requestSubmit()")
@@ -1043,7 +1048,9 @@ def verify_variable_capture(app, origin):
     wait_until(lambda: app.find(body), "response to capture")
     app.js("""
         const preview = document.querySelector('[aria-label="Response body"]');
-        const text = preview.firstChild;
+        const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT);
+        let text = walker.nextNode();
+        while (text && !text.textContent.includes('capture-source')) text = walker.nextNode();
         const start = text.textContent.indexOf('capture-source');
         const range = document.createRange();
         range.setStart(text, start);
@@ -1114,6 +1121,97 @@ def verify_collection_management(app):
     app.button("Close", "//dialog")
 
 
+def verify_instrument_workbench(app, origin):
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
+    app.click('[aria-label="Toggle sidebar"]')
+    assert app.js("return document.querySelector('.desktop').dataset.sidebar") == "compact"
+    app.click('[aria-label="Toggle sidebar"]')
+    app.js("""
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true}));
+    """)
+    app.type('[aria-label="Search commands"]', "Go to History")
+    app.js("""
+        document.querySelector('[aria-label="Search commands"]').dispatchEvent(
+            new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+    """)
+    app.heading("History")
+    assert app.js("return document.querySelector('tbody').textContent.includes('200')")
+    app.button("HTTP client")
+    app.click('[aria-label="Add request tab"]')
+    url = '[aria-label="Request URL"]'
+    app.type(url, origin + "/instrument")
+    app.click('[aria-label="Duplicate request tab"]')
+    assert app.js(f"return document.querySelector({json.dumps(url)}).value") == origin + "/instrument"
+    assert app.js("return document.querySelectorAll('.request-tab-item').length") == 3
+    app.type(url, origin + "/instrument-copy", clear=True)
+    app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', ctrlKey: true, shiftKey: true}));")
+    assert app.js(f"return document.querySelector({json.dumps(url)}).value") == origin + "/instrument"
+    app.button("Send")
+    wait_until(lambda: app.find('.token-key'), "highlighted response")
+    app.button("Preview")
+    assert app.find('[aria-label="JSON preview"] summary')
+    app.button("Pretty")
+    app.click('[aria-label="Wrap response lines"]')
+    assert app.js("""return document.querySelector('[aria-label="Response body"]').dataset.wrap""") == "on"
+    app.click('[aria-label="Wrap response lines"]')
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
+    app.click('[aria-label="Side-by-side response"]')
+    divider = '[aria-label="Resize request and response"]'
+    wait_until(lambda: app.find(divider), "workbench panel divider")
+    app.js(f"""
+        document.querySelector({json.dumps(divider)}).dispatchEvent(new KeyboardEvent('keydown', {{
+            key: 'ArrowRight', bubbles: true
+        }}));
+    """)
+    assert app.js(f"return document.querySelector({json.dumps(divider)}).getAttribute('aria-valuenow')") == "54"
+    assert app.js("""
+        const response = document.querySelector('[aria-label="HTTP response"]').getBoundingClientRect();
+        const request = document.querySelector('[aria-label="HTTP request"]').getBoundingClientRect();
+        return response.left >= request.right;
+    """)
+    app.click('[aria-label="Side-by-side response"]')
+
+
+def verify_collection_moves(app):
+    app.js("document.querySelector('.main-scroll').scrollTop = 0")
+    app.button("Save request")
+    app.type('dialog input[name="request-name"]', "Move fixture")
+    app.js("""
+        const select = document.querySelector('dialog select');
+        select.value = 'new';
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+    """)
+    app.type('dialog input[name="collection-name"]', "Move source")
+    app.button("Save request", "//dialog")
+    app.button("Collections")
+    app.button("New collection")
+    app.type('dialog input[name="collection-name"]', "Move target")
+    app.button("Create collection", "//dialog")
+    wait_until(lambda: app.find('[aria-label="Overview for Move target"]'), "move target")
+    app.type('[aria-label="Filter collections and requests"]', "Move")
+    app.js("""
+        const source = document.querySelector('[aria-label="Open Move fixture"]');
+        const target = document.querySelector('[aria-label="Overview for Move target"]').closest('section');
+        const dataTransfer = new DataTransfer();
+        source.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer}));
+        target.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer}));
+    """)
+    def location():
+        return app.js("""
+            return document.querySelector('[aria-label="Open Move fixture"]')
+                ?.closest('section').querySelector('h2').textContent;
+        """)
+    wait_until(lambda: location() == "Move target", "saved request moved after drop")
+    app.click('[aria-label="Move Move fixture"]')
+    app.js("""
+        const select = document.querySelector('dialog select');
+        select.value = [...select.options].find(option => option.text === 'Move source').value;
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+    """)
+    app.button("Move request", "//dialog")
+    wait_until(lambda: location() == "Move source", "saved request moved through the dialog")
+
+
 def run():
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Network is not isolated"
     path = Path(os.environ["XDG_DATA_HOME"]) / "app.mardchapar.desktop" / "mardchapar.sqlite3"
@@ -1152,7 +1250,10 @@ def run():
                 app.click("//li/button[.//strong[text()='Offline API v2']]", "xpath")
                 app.heading("Offline API v2")
 
-                app.click('[aria-label="Open guide search"]')
+                app.click('[aria-label="Open command palette"]')
+                app.type('[aria-label="Search commands"]', "Search offline guide")
+                app.js("""document.querySelector('[aria-label="Search commands"]')
+                    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));""")
                 app.heading("Offline guide")
                 app.type('input[type="search"]', "SQLite database")
                 wait_until(
@@ -1210,6 +1311,8 @@ def run():
                 verify_response_tools(app, origin)
                 verify_environments(app, origin)
                 verify_variable_capture(app, origin)
+                verify_instrument_workbench(app, origin)
+                verify_collection_moves(app)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
