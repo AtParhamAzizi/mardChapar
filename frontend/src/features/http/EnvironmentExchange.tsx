@@ -1,7 +1,6 @@
 import { useState } from "react";
-import type { SessionEnvironment } from "./useHttpSessions";
 import { CollectionDialog } from "./CollectionDialogs";
-import { environmentNameError, readSharedEnvironment, shareEnvironment } from "./variableValues";
+import { environmentNameError, readSharedEnvironment, shareEnvironment, type SessionEnvironment } from "./variableValues";
 
 export function ShareEnvironment({ environment, onClose }: { environment: SessionEnvironment; onClose: () => void }) {
   const [selected, setSelected] = useState<string[]>([]);

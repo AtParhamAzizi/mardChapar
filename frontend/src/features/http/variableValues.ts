@@ -1,5 +1,14 @@
 import type { Variables } from "../../services/http";
 
+export type SessionEnvironment = { name: string; variables: Variables; disabledVariables?: string[] };
+
+export function enabledEnvironmentValues(environment?: SessionEnvironment): Variables | undefined {
+  if (!environment?.disabledVariables?.length) return environment?.variables;
+  const enabled = { ...environment.variables };
+  for (const key of environment.disabledVariables) delete enabled[key];
+  return enabled;
+}
+
 const encoder = new TextEncoder();
 const maxVariableBytes = 65536;
 

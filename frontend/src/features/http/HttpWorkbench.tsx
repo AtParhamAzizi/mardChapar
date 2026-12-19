@@ -1,5 +1,5 @@
 import { Plus, Save, Send, Terminal } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
 import { AuthorizationEditor } from "./AuthorizationEditor";
@@ -7,6 +7,7 @@ import { SessionVariables } from "./SessionVariables";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { VariableCapture } from "./VariableCapture";
 import { inspectRequestVariables } from "./requestVariables";
+import { enabledEnvironmentValues } from "./variableValues";
 import { RequestFields } from "./RequestFields";
 import { ResponseInspector } from "./ResponseInspector";
 import { CodePreview } from "./CodePreview";
@@ -57,7 +58,8 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const filePicker = useRef<HTMLInputElement>(null);
   const caPicker = useRef<HTMLInputElement>(null);
   const { request, before, after, variables, sending, testFile, caFile } = session;
-  const environmentVariables = session.environments.find(({ name }) => name === session.activeEnvironment)?.variables;
+  const activeEnvironment = session.environments.find(({ name }) => name === session.activeEnvironment);
+  const environmentVariables = useMemo(() => enabledEnvironmentValues(activeEnvironment), [activeEnvironment]);
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = section === "Pre-request";
 

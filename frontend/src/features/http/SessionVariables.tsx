@@ -2,8 +2,10 @@ import { useState } from "react";
 import type { Variables } from "../../services/http";
 import { setTextVariable } from "./variableValues";
 
-export function SessionVariables({ variables, disabled, onChange, environment = false, overrides }: {
+export function SessionVariables({ variables, disabled, onChange, environment = false, overrides, disabledVariables, onToggle }: {
   variables: Variables; disabled: boolean; onChange: (variables: Variables) => void; environment?: boolean; overrides?: Variables;
+  disabledVariables?: string[];
+  onToggle?: (name: string) => void;
 }) {
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -12,7 +14,7 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
 
   return <div className="http-editor">
     {environment
-      ? <p className="http-hint">Session variables with the same name override these values.</p>
+      ? <p className="http-hint">Session variables with the same name override these values. Clear a checkbox to turn off an environment variable and keep its value.</p>
       : <p className="http-hint">Session variables stay in this workspace and clear when the app closes. Add a variable here or set it with <code>mc.setvariable("name", value)</code>.</p>}
     <form className="http-editor" onSubmit={(event) => {
       event.preventDefault();
@@ -39,8 +41,11 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
     </form>
     {names.length ? <>
       <ul className="http-variables">{names.map((key) => <li key={key}>
+        {onToggle && <input type="checkbox" aria-label={`Use variable ${key}`} checked={!disabledVariables?.includes(key)}
+          disabled={disabled} onChange={() => onToggle(key)} />}
         <code>{`{{${key}}}`}</code>
-        {overrides && Object.hasOwn(overrides, key) && <span> · Overridden</span>}
+        {disabledVariables?.includes(key) ? <span> · Off</span>
+          : overrides && Object.hasOwn(overrides, key) && <span> · Overridden</span>}
         <button className="http-tab" type="button" aria-label={`Remove variable ${key}`} disabled={disabled} onClick={() => {
           const next = { ...variables };
           delete next[key];

@@ -998,6 +998,38 @@ def verify_environments(app, origin):
     """)
     app.type('[aria-label="Request URL"]', origin + "/imported/{{env_target}}", clear=True)
     expect_path("/imported/local")
+    app.button("Rename environment")
+    app.type("dialog input", "Renamed local", clear=True)
+    app.button("Save name", "//dialog")
+    assert app.js("return document.querySelector('.http-editor select').value") == "Renamed local"
+
+    toggle = '[aria-label="Use variable env_target"]'
+    scroll_to(toggle)
+    app.click(toggle)
+    app.button("Send")
+    wait_until(lambda: app.js("return document.querySelector('[role=alert]')?.textContent")
+               == "Missing session variable: env_target", "disabled environment variable is not resolved")
+
+    app.button("Duplicate environment")
+    app.type("dialog input", "Copied local")
+    app.button("Create copy", "//dialog")
+    assert app.js("return document.querySelector('.http-editor select').value") == "Renamed local"
+    app.js("""
+        const select = document.querySelector('.http-editor select');
+        select.value = 'Copied local';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    assert app.js(f"return document.querySelector({json.dumps(toggle)}).checked") is False
+    scroll_to(toggle)
+    app.click(toggle)
+    app.type('[aria-label="Request URL"]', origin + "/copied/{{env_target}}", clear=True)
+    expect_path("/copied/local")
+    app.js("""
+        const select = document.querySelector('.http-editor select');
+        select.value = 'Renamed local';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    assert app.js(f"return document.querySelector({json.dumps(toggle)}).checked") is False
 
 
 def verify_variable_capture(app, origin):

@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 import type { SavedRequest } from "../../services/collections";
-import { sendHttp, type HttpInput, type HttpOutput, type Variables } from "../../services/http";
+import { sendHttp, type HttpInput, type HttpOutput } from "../../services/http";
 import { errorMessage } from "../../services/workspaces";
-
-export type SessionEnvironment = { name: string; variables: Variables };
+import { enabledEnvironmentValues, type SessionEnvironment } from "./variableValues";
 
 export type HttpSession = Omit<HttpInput, "environmentVariables"> & {
   sending: boolean;
@@ -62,7 +61,7 @@ export function useHttpSessions() {
     if (running.current.has(id)) return;
     const session = sessions[id] ?? empty;
     const { request, before, after, variables, testFile, caFile, useSessionCookies } = session;
-    const environmentVariables = session.environments.find(({ name }) => name === session.activeEnvironment)?.variables;
+    const environmentVariables = enabledEnvironmentValues(session.environments.find(({ name }) => name === session.activeEnvironment));
     running.current.add(id);
     update(id, { sending: true, error: "", output: null, responseRequestId: undefined });
     try {

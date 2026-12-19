@@ -26,6 +26,7 @@ export const articles = [
       "Open Environments and create a group called Local. Add a variable called base_url with your local server address.",
       "Create another group called Staging with a different base_url. Use {{base_url}}/health in a request and switch Active environment to change targets.",
       "If a variable has the same name in Variables, it takes precedence. Remove that session variable to use the active environment value again.",
+      "Rename the active environment or duplicate it to copy its variables and on/off settings. Clear a variable checkbox to pause use of that value, then recheck it to restore use.",
     ],
     example: "Environment values are masked in the editor and clear when the app closes.",
   },

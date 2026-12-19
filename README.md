@@ -43,6 +43,8 @@ Open **Tests & logs** to see assertions and `console.log()` output. Read a varia
 
 Open **Environments** in the request editor and create a group such as **Local** or **Staging**. Add the same variable name, such as `base_url`, to each group with a different value. Use `{{base_url}}/health` in a request and select an active environment to change targets without editing the request.
 
+Use **Rename environment** to change the active environment’s name, or **Duplicate environment** to make a separate copy of its values and on/off settings. Clear a variable’s checkbox to keep its value without using it in requests, scripts, or code previews. Recheck it to use the saved value again.
+
 Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the session scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
 
 Under **Variables → Variables used in this request**, review where each reference appears and whether it comes from the session, the active environment, or a dynamic default. The list flags missing and empty values without showing their contents, and reflects the draft before pre-request scripts run.

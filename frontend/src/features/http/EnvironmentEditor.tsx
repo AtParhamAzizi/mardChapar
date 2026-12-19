@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { Variables } from "../../services/http";
-import type { SessionEnvironment } from "./useHttpSessions";
 import { SessionVariables } from "./SessionVariables";
 import { CollectionDialog } from "./CollectionDialogs";
 import { ImportEnvironment, ShareEnvironment } from "./EnvironmentExchange";
-import { environmentNameError } from "./variableValues";
+import { environmentNameError, type SessionEnvironment } from "./variableValues";
+
+const maxEnvironments = 16;
 
 export function EnvironmentEditor({ environments, active, overrides, disabled, onChange }: {
   environments: SessionEnvironment[];
@@ -18,7 +19,12 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
   const [removing, setRemoving] = useState(false);
   const [exchange, setExchange] = useState<"share" | "import">();
   const [imported, setImported] = useState("");
+  const [naming, setNaming] = useState<"rename" | "duplicate">();
   const selected = environments.find((item) => item.name === active);
+  const atLimit = environments.length >= maxEnvironments;
+  function updateSelected(environment: SessionEnvironment) {
+    onChange(environments.map((item) => item === selected ? environment : item), environment.name);
+  }
   return <div className="http-editor">
     <p className="http-hint">Group values for targets such as local and staging. Environments stay in this workspace until the app closes.</p>
     <label className="http-label">Active environment
@@ -30,7 +36,7 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
     </label>
     <form className="http-editor" onSubmit={(event) => {
       event.preventDefault();
-      if (disabled || environments.length >= 16) return;
+      if (disabled || atLimit) return;
       const invalid = environmentNameError(name, environments.map((item) => item.name));
       if (invalid) setError(invalid);
       else {
@@ -41,18 +47,24 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
       }
     }}>
       <label className="http-label">New environment name
-        <input className="http-input" value={name} required maxLength={80} disabled={disabled || environments.length >= 16}
+        <input className="http-input" value={name} required maxLength={80} disabled={disabled || atLimit}
           onChange={(event) => setName(event.target.value)} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
-      {environments.length >= 16 && <p className="http-hint">This workspace can have up to 16 session environments.</p>}
-      <button className="button self-start" disabled={disabled || environments.length >= 16}>Create environment</button>
+      {atLimit && <p className="http-hint">This workspace can have up to {maxEnvironments} session environments.</p>}
+      <button className="button self-start" disabled={disabled || atLimit}>Create environment</button>
     </form>
     <div className="http-workbench-actions">
-      <button className="button" type="button" disabled={disabled || environments.length >= 16}
+      <button className="button" type="button" disabled={disabled || atLimit}
         onClick={() => { setImported(""); setExchange("import"); }}>Import environment</button>
       <button className="button" type="button" disabled={disabled || !selected || !Object.keys(selected.variables).length}
         onClick={() => { setImported(""); setExchange("share"); }}>Share environment</button>
+      {selected && <>
+        <button className="button" type="button" disabled={disabled}
+          onClick={() => setNaming("rename")}>Rename environment</button>
+        <button className="button" type="button" disabled={disabled || atLimit}
+          onClick={() => setNaming("duplicate")}>Duplicate environment</button>
+      </>}
     </div>
     {imported && <p className="http-hint" role="status">Imported {imported}.</p>}
     {exchange === "share" && selected && <ShareEnvironment environment={selected} onClose={() => setExchange(undefined)} />}
@@ -63,8 +75,23 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
         setImported(environment.name);
       }} />}
     {selected && <>
+      {naming && <EnvironmentNameDialog mode={naming} selected={selected}
+        names={environments.filter((item) => naming === "duplicate" || item !== selected).map((item) => item.name)}
+        onClose={() => setNaming(undefined)} onSave={(nextName) => {
+          if (naming === "rename") updateSelected({ ...selected, name: nextName });
+          else if (!atLimit) {
+            onChange([...environments, { ...selected, name: nextName, variables: { ...selected.variables },
+              disabledVariables: selected.disabledVariables?.slice() }], active);
+          }
+          setNaming(undefined);
+        }} />}
       <SessionVariables key={selected.name} variables={selected.variables} disabled={disabled} environment overrides={overrides}
-        onChange={(variables) => onChange(environments.map((item) => item === selected ? { ...item, variables } : item), active)} />
+        disabledVariables={selected.disabledVariables} onToggle={(key) => {
+          const off = selected.disabledVariables ?? [];
+          updateSelected({ ...selected, disabledVariables: off.includes(key) ? off.filter((name) => name !== key) : [...off, key] });
+        }}
+        onChange={(variables) => updateSelected({ ...selected, variables,
+          disabledVariables: selected.disabledVariables?.filter((key) => Object.hasOwn(variables, key)) })} />
       <button type="button" className="button self-start" disabled={disabled} onClick={() => setRemoving(true)}>Delete environment</button>
       {removing && <CollectionDialog title="Delete environment?" busy={disabled} onClose={() => setRemoving(false)}>
         <p className="dialog-copy">Remove {selected.name} and its variables from this workspace session.</p>
@@ -78,4 +105,31 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
       </CollectionDialog>}
     </>}
   </div>;
+}
+
+function EnvironmentNameDialog({ mode, selected, names, onClose, onSave }: {
+  mode: "rename" | "duplicate"; selected: SessionEnvironment; names: string[];
+  onClose: () => void; onSave: (name: string) => void;
+}) {
+  const [name, setName] = useState(mode === "rename" ? selected.name : "");
+  const [error, setError] = useState("");
+  const title = mode === "rename" ? "Rename environment" : "Duplicate environment";
+  return <CollectionDialog title={title} busy={false} onClose={onClose}>
+    <form className="http-editor" onSubmit={(event) => {
+      event.preventDefault();
+      const invalid = environmentNameError(name, names);
+      if (invalid) setError(invalid);
+      else onSave(name.trim());
+    }}>
+      {mode === "duplicate" && <p className="dialog-copy">Copy the values and on/off settings from {selected.name}. Your active environment stays selected.</p>}
+      <label className="http-label">Environment name
+        <input className="http-input" autoFocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="http-workbench-actions justify-end">
+        <button type="button" className="button" onClick={onClose}>Cancel</button>
+        <button className="button primary">{mode === "rename" ? "Save name" : "Create copy"}</button>
+      </div>
+    </form>
+  </CollectionDialog>;
 }
