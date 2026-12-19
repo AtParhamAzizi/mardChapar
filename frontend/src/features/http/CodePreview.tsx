@@ -13,7 +13,7 @@ export function CodePreview({ request, before, variables, disabled }: Draft & { 
   const [working, setWorking] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const output = useRef<HTMLTextAreaElement>(null);
-  const usesOAuth = request.authorization.kind === "oauth1" || request.authorization.kind === "oauth2";
+  const sendOnly = ["oauth1", "oauth2", "hawk", "awsSigV4"].includes(request.authorization.kind);
   const source = result?.source;
   const current = source?.request === request && source.before === before && source.variables === variables && source.format === format
     ? result
@@ -51,8 +51,8 @@ export function CodePreview({ request, before, variables, disabled }: Draft & { 
     }
   }
 
-  if (usesOAuth) {
-    return <div className="http-editor"><p className="http-hint">OAuth authorization runs when you send the request. Code snippets are unavailable for these requests.</p></div>;
+  if (sendOnly) {
+    return <div className="http-editor"><p className="http-hint">This authorization mode runs when you send the request. Code snippets are unavailable for these requests.</p></div>;
   }
 
   return (

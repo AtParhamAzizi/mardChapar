@@ -69,6 +69,8 @@ For **API Key**, enter the name your provider expects (such as `X-API-Key`) and 
 
 **OAuth 1.0** signs requests with HMAC-SHA1 using four session variables: consumer key, consumer secret, access token, and token secret. **OAuth 2.0 (Client Credentials)** exchanges an ID and secret for a Bearer token on each Send. Enter the access token URL, add scopes if required, and choose Basic Auth or form body for the client credentials. These flows require HTTPS or loopback HTTP. Tokens from the exchange are not saved. Code snippets are unavailable for both OAuth modes.
 
+**Hawk Authentication** uses ID and key variables, SHA-256, and an optional payload hash. **AWS Signature (SigV4)** uses access and secret key variables, a region, a service name, and a session token variable for temporary credentials. Both sign the request on Send and require HTTPS or loopback HTTP. Code snippets are unavailable for these modes.
+
 ### Generate request code
 
 In the HTTP client, open **Code**, choose **cURL**, **Python**, or **Node.js**, and click **Generate**. The preview uses the prepared method, URL, headers, and body. It runs the pre-request script with a copy of session variables without contacting the server or changing the draft. Review resolved values for credentials before sharing.

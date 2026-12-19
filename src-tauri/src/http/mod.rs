@@ -4,6 +4,7 @@ mod curl;
 mod digest;
 mod oauth;
 mod scripts;
+mod signing;
 mod snippets;
 mod templates;
 mod transport;
@@ -258,9 +259,12 @@ impl HttpEngine {
         let request = run_before(input.request, input.before, &mut output).await?;
         if matches!(
             request.authorization,
-            Authorization::OAuth1 { .. } | Authorization::OAuth2 { .. }
+            Authorization::OAuth1 { .. }
+                | Authorization::OAuth2 { .. }
+                | Authorization::Hawk { .. }
+                | Authorization::AwsSigV4 { .. }
         ) {
-            return Err("OAuth authorization is applied on Send. Code snippets are unavailable for this request.".into());
+            return Err("This authorization mode runs on Send. Code snippets are unavailable for this request.".into());
         }
         let prepared = transport::prepare(&request, &output.variables)?;
         snippets::render(&prepared, format)

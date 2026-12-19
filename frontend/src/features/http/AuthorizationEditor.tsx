@@ -10,6 +10,8 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         if (kind === "basic" || kind === "digest") onChange({ kind, usernameVariable: "", passwordVariable: "" });
         else if (kind === "bearer") onChange({ kind, tokenVariable: "" });
         else if (kind === "apiKey") onChange({ kind, name: "", valueVariable: "", location: "header" });
+        else if (kind === "hawk") onChange({ kind, idVariable: "", keyVariable: "", includePayloadHash: false });
+        else if (kind === "awsSigV4") onChange({ kind, accessKeyVariable: "", secretKeyVariable: "", sessionTokenVariable: "", region: "us-east-1", service: "" });
         else if (kind === "oauth1") onChange({ kind, consumerKeyVariable: "", consumerSecretVariable: "", tokenVariable: "", tokenSecretVariable: "" });
         else if (kind === "oauth2") onChange({ kind, tokenUrl: "", clientIdVariable: "", clientSecretVariable: "", scope: "", clientAuthentication: "basic" });
         else onChange({ kind: "none" });
@@ -19,6 +21,8 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
         <option value="digest">Digest Auth</option>
         <option value="bearer">Bearer Token</option>
         <option value="apiKey">API Key</option>
+        <option value="hawk">Hawk Authentication</option>
+        <option value="awsSigV4">AWS Signature (SigV4)</option>
         <option value="oauth1">OAuth 1.0</option>
         <option value="oauth2">OAuth 2.0 (Client Credentials)</option>
       </select>
@@ -50,6 +54,34 @@ export function AuthorizationEditor({ authorization, disabled, onChange }: {
       </label>
       <VariableName label="Key value variable" value={authorization.valueVariable} disabled={disabled}
         onChange={(valueVariable) => onChange({ ...authorization, valueVariable })} />
+    </>}
+    {authorization.kind === "hawk" && <>
+      <p className="http-hint">Signs with SHA-256 and generates a fresh timestamp and nonce on Send.</p>
+      <VariableName label="Hawk ID variable" value={authorization.idVariable} disabled={disabled}
+        onChange={(idVariable) => onChange({ ...authorization, idVariable })} />
+      <VariableName label="Hawk key variable" value={authorization.keyVariable} disabled={disabled}
+        onChange={(keyVariable) => onChange({ ...authorization, keyVariable })} />
+      <label className="http-label">
+        <input type="checkbox" checked={authorization.includePayloadHash} disabled={disabled}
+          onChange={(event) => onChange({ ...authorization, includePayloadHash: event.target.checked })} />
+        Include payload hash
+      </label>
+    </>}
+    {authorization.kind === "awsSigV4" && <>
+      <VariableName label="AWS access key variable" value={authorization.accessKeyVariable} disabled={disabled}
+        onChange={(accessKeyVariable) => onChange({ ...authorization, accessKeyVariable })} />
+      <VariableName label="AWS secret key variable" value={authorization.secretKeyVariable} disabled={disabled}
+        onChange={(secretKeyVariable) => onChange({ ...authorization, secretKeyVariable })} />
+      <VariableName label="Session token variable (temporary credentials)" value={authorization.sessionTokenVariable} disabled={disabled}
+        onChange={(sessionTokenVariable) => onChange({ ...authorization, sessionTokenVariable })} />
+      <label className="http-label">AWS region
+        <input className="http-input" value={authorization.region} maxLength={64} spellCheck={false}
+          placeholder="us-east-1" disabled={disabled} onChange={(event) => onChange({ ...authorization, region: event.target.value })} />
+      </label>
+      <label className="http-label">AWS service
+        <input className="http-input" value={authorization.service} maxLength={64} spellCheck={false}
+          placeholder="s3" disabled={disabled} onChange={(event) => onChange({ ...authorization, service: event.target.value })} />
+      </label>
     </>}
     {authorization.kind === "oauth1" && <>
       <p className="http-hint">Signs each request with HMAC-SHA1 using credentials you already obtained from the provider.</p>

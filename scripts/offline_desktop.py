@@ -120,6 +120,15 @@ class EchoHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/oauth/"):
             self.oauth(body)
             return
+        if self.path.startswith("/signing/"):
+            mode = urlsplit(self.path).path.rsplit("/", 1)[-1]
+            allowed = self.verify_hawk(body) if mode == "hawk" else self.verify_sigv4(body)
+            data = json.dumps({"verified": mode if allowed else None}).encode()
+            self.send_response(200 if allowed else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         data = json.dumps({
             "method": self.command, "path": self.path, "body": body.decode(errors="replace"),
             "hex": body.hex(), "contentType": self.headers.get("Content-Type"),
@@ -135,6 +144,47 @@ class EchoHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def verify_hawk(self, body):
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Hawk "):
+            return False
+        fields = parse_keqv_list(parse_http_list(auth.removeprefix("Hawk ")))
+        media_type = self.headers["Content-Type"].partition(";")[0].lower()
+        payload = b"hawk.1.payload\n" + media_type.encode() + b"\n" + body + b"\n"
+        payload_hash = base64.b64encode(hashlib.sha256(payload).digest()).decode()
+        host, _, port = self.headers["Host"].partition(":")
+        normalized = "\n".join(("hawk.1.header", fields["ts"], fields["nonce"], self.command,
+                                self.path, host, port, payload_hash, "", ""))
+        mac = base64.b64encode(hmac.digest(b"fixture-hawk-key", normalized.encode(), "sha256")).decode()
+        return fields.get("id") == "fixture-hawk" and fields.get("hash") == payload_hash and fields.get("mac") == mac
+
+    def verify_sigv4(self, body):
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("AWS4-HMAC-SHA256 "):
+            return False
+        fields = parse_keqv_list(parse_http_list(auth.removeprefix("AWS4-HMAC-SHA256 ")))
+        timestamp = self.headers["X-Amz-Date"]
+        date = timestamp[:8]
+        scope = f"{date}/us-east-1/s3/aws4_request"
+        names = fields["SignedHeaders"]
+        headers = "".join(f"{name}:{self.headers[name].strip()}\n" for name in names.split(";"))
+        path = urlsplit(self.path)
+        payload_hash = hashlib.sha256(body).hexdigest()
+        canonical = "\n".join((self.command, path.path, path.query, headers, names, payload_hash))
+        string_to_sign = "\n".join(("AWS4-HMAC-SHA256", timestamp, scope,
+                                    hashlib.sha256(canonical.encode()).hexdigest()))
+        key = b"AWS4fixture-aws-secret"
+        for label in (date, "us-east-1", "s3", "aws4_request"):
+            key = hmac.digest(key, label.encode(), "sha256")
+        signature = hmac.digest(key, string_to_sign.encode(), "sha256").hex()
+        return (
+            fields.get("Credential") == f"FIXTUREACCESS/{scope}"
+            and self.headers.get("X-Amz-Content-Sha256") == payload_hash
+            and self.headers.get("X-Amz-Security-Token") == "fixture-aws-token"
+            and "x-amz-security-token" in names.split(";")
+            and fields.get("Signature") == signature
+        )
 
     def digest(self, body):
         realm, nonce = "local, fixture", "offline-nonce"
@@ -666,6 +716,55 @@ def verify_oauth(app, origin):
     send("oauth2")
 
 
+def verify_signing(app, origin):
+    app.button("New request")
+    app.button("Discard edits", "//dialog")
+    url = '[aria-label="Request URL"]'
+    app.type(url, origin + "/signing/hawk?name=a%2Bb")
+    app.js("""
+        const method = document.querySelector('[aria-label="HTTP method"]');
+        method.value = 'POST';
+        method.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.button("Body")
+    app.js("""
+        const format = document.querySelector('.http-editor select');
+        format.value = 'text';
+        format.dispatchEvent(new Event('change', { bubbles: true }));
+    """)
+    app.type('[aria-label="Request body"]', "signed payload")
+    app.button("Variables")
+    for variable, value in {"hawk-id": "fixture-hawk", "hawk-key": "fixture-hawk-key",
+                            "access": "FIXTUREACCESS", "secret": "fixture-aws-secret",
+                            "temporary-token": "fixture-aws-token"}.items():
+        app.type('.http-editor input:not([type="password"])', variable)
+        app.type('.http-editor input[type="password"]', value)
+        app.button("Set variable")
+    app.button("Authorization")
+    for mode, names in [("hawk", ("hawk-id", "hawk-key")),
+                        ("awsSigV4", ("access", "secret", "temporary-token"))]:
+        app.js(f"""
+            const auth = document.querySelector('.http-editor select');
+            auth.value = {json.dumps(mode)};
+            auth.dispatchEvent(new Event('change', {{ bubbles: true }}));
+        """)
+        for index, name in enumerate(names, 2):
+            app.type(f".http-editor label:nth-of-type({index}) input", name)
+        if mode == "hawk":
+            app.click('.http-editor input[type="checkbox"]')
+        else:
+            app.type(url, origin + "/signing/s3//key%20space?name=a%2Bb", clear=True)
+            app.type('.http-editor input[placeholder="s3"]', "s3")
+        app.button("Send")
+        expected = "hawk" if mode == "hawk" else "key%20space"
+
+        def matches_response():
+            data = app.js("""return document.querySelector('[aria-label="Response body"]')?.textContent""")
+            return data and json.loads(data) == {"verified": expected}
+
+        wait_until(matches_response, f"verified {mode} signature")
+
+
 def verify_collection_management(app):
     wait_until(lambda: app.js("return document.querySelector('.http-card')?.textContent") ==
                "No collections yet. Create a collection or save a request to get started.",
@@ -771,6 +870,7 @@ def run():
                 verify_api_key(app, origin)
                 verify_digest(app, origin)
                 verify_oauth(app, origin)
+                verify_signing(app, origin)
 
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

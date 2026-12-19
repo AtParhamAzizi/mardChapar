@@ -109,6 +109,26 @@ export const articles = [
     example: "Use HTTPS for the token and API URLs. HTTP is accepted for local loopback servers used in testing.",
   },
   {
+    title: "Sign a request with Hawk",
+    summary: "Use a Hawk ID and shared key to sign the request with SHA-256.",
+    steps: [
+      "Set the Hawk ID and key as separate session variables. Choose Hawk Authentication in Authorization and enter the variable names.",
+      "Enable Include payload hash if the server requires it. Enter the request body and its content type as usual.",
+      "Send the request. The app creates a new timestamp and nonce for each send.",
+    ],
+    example: "If the server rejects the timestamp, check that your system clock is synchronized.",
+  },
+  {
+    title: "Sign an AWS request with SigV4",
+    summary: "Authorize requests to an AWS service using an access key and signing region.",
+    steps: [
+      "Set the AWS access key and secret access key in Variables. Add the session token if you use temporary credentials.",
+      "Choose AWS Signature (SigV4) in Authorization. Enter the variable names, signing region, and AWS service name.",
+      "Send the request. The app signs the headers and request payload without exposing the secret key or changing the URL.",
+    ],
+    example: "For an S3 endpoint in us-west-2, set the region to us-west-2 and the service to s3.",
+  },
+  {
     title: "Trust a private CA for an HTTPS request",
     summary: "Verify an HTTPS server using a PEM CA file.",
     steps: [

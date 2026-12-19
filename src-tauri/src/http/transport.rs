@@ -230,6 +230,14 @@ async fn exchange(
             let value = match other {
                 SendAuthorization::OAuth1(credentials) => Some(credentials.sign(&request)?),
                 SendAuthorization::OAuth2(credentials) => Some(credentials.bearer(client).await?),
+                SendAuthorization::Hawk(credentials) => {
+                    credentials.apply(&mut request)?;
+                    None
+                }
+                SendAuthorization::Aws(credentials) => {
+                    credentials.apply(&mut request, std::time::SystemTime::now())?;
+                    None
+                }
                 _ => None,
             };
             if let Some(value) = value {

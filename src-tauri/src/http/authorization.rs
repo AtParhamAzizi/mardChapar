@@ -5,7 +5,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Variables, digest, oauth, urls::MAX_URL, valid_variable_name};
+use super::{Variables, digest, oauth, signing, urls::MAX_URL, valid_variable_name};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +27,8 @@ pub(super) enum SendAuthorization<'a> {
     Digest(digest::Credentials<'a>),
     OAuth1(oauth::SigningCredentials<'a>),
     OAuth2(oauth::ClientCredentials<'a>),
+    Hawk(signing::Hawk<'a>),
+    Aws(signing::Aws<'a>),
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -48,6 +50,21 @@ pub enum Authorization {
     },
     Bearer {
         token_variable: String,
+    },
+    Hawk {
+        id_variable: String,
+        key_variable: String,
+        #[serde(default)]
+        include_payload_hash: bool,
+    },
+    #[serde(rename = "awsSigV4")]
+    AwsSigV4 {
+        access_key_variable: String,
+        secret_key_variable: String,
+        #[serde(default)]
+        session_token_variable: String,
+        region: String,
+        service: String,
     },
     ApiKey {
         name: String,
@@ -89,6 +106,32 @@ impl Authorization {
                 password_variable,
             } => valid(username_variable) && valid(password_variable),
             Self::Bearer { token_variable } => valid(token_variable),
+            Self::Hawk {
+                id_variable,
+                key_variable,
+                ..
+            } => valid(id_variable) && valid(key_variable),
+            Self::AwsSigV4 {
+                access_key_variable,
+                secret_key_variable,
+                session_token_variable,
+                region,
+                service,
+            } => {
+                let valid_scope = |value: &str| {
+                    !value.is_empty()
+                        && value.len() <= 64
+                        && value.bytes().all(|byte| {
+                            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+                        })
+                };
+                if !valid_scope(region) || !valid_scope(service) {
+                    return Err("Enter an AWS region and service name using lowercase letters, digits, or hyphens.".into());
+                }
+                valid(access_key_variable)
+                    && valid(secret_key_variable)
+                    && (session_token_variable.is_empty() || valid(session_token_variable))
+            }
             Self::OAuth1 {
                 consumer_key_variable,
                 consumer_secret_variable,
@@ -197,6 +240,40 @@ impl Authorization {
                     token_secret: nonempty_credential(variables, token_secret_variable)?,
                 }));
             }
+            Self::Hawk {
+                id_variable,
+                key_variable,
+                include_payload_hash,
+            } => {
+                check_signing(headers, url)?;
+                return Ok(SendAuthorization::Hawk(signing::Hawk {
+                    id: nonempty_credential(variables, id_variable)?,
+                    key: nonempty_credential(variables, key_variable)?,
+                    include_payload_hash: *include_payload_hash,
+                }));
+            }
+            Self::AwsSigV4 {
+                access_key_variable,
+                secret_key_variable,
+                session_token_variable,
+                region,
+                service,
+            } => {
+                check_signing(headers, url)?;
+                let access_key = nonempty_credential(variables, access_key_variable)?;
+                if !access_key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                    return Err("The AWS access key must contain only letters and digits.".into());
+                }
+                return Ok(SendAuthorization::Aws(signing::Aws {
+                    access_key,
+                    secret_key: nonempty_credential(variables, secret_key_variable)?,
+                    session_token: (!session_token_variable.is_empty())
+                        .then(|| nonempty_credential(variables, session_token_variable))
+                        .transpose()?,
+                    region,
+                    service,
+                }));
+            }
             Self::OAuth2 {
                 token_url,
                 client_id_variable,
@@ -249,6 +326,14 @@ impl Authorization {
 fn check_oauth_url(url: &Url) -> Result<(), String> {
     if !oauth::allows_credentials(url) {
         return Err("OAuth requests must use HTTPS or loopback HTTP.".into());
+    }
+    Ok(())
+}
+
+fn check_signing(headers: &HeaderMap, url: &Url) -> Result<(), String> {
+    check_authorization_header(headers)?;
+    if !oauth::allows_credentials(url) {
+        return Err("Signed requests must use HTTPS or loopback HTTP.".into());
     }
     Ok(())
 }
