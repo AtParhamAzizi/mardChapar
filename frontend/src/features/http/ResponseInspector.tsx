@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { HttpOutput } from "../../services/http";
 import { ResponseExamples } from "./ResponseExamples";
 import { ResponseTable } from "./ResponseTable";
+import { RequestDiagnostics } from "./RequestDiagnostics";
 
-type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples";
+type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
 const searchLimit = 2000;
 
 function SearchableBody({ body }: { body: string }) {
@@ -79,6 +80,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
   const hasOutput = !!response || reports.length > 0;
   const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : [];
   if (response) panels.push("Visualize");
+  if (output) panels.push("Diagnostics");
   if (requestId !== undefined) panels.push("Examples");
   const failed = tests.filter((test) => !test.passed).length;
 
@@ -102,6 +104,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
       {panel === "Examples" && requestId !== undefined && <ResponseExamples key={`${workspaceId}:${requestId}`}
         workspaceId={workspaceId} requestId={requestId} response={captureAllowed ? response : undefined} />}
       {panel === "Visualize" && response && <ResponseTable response={response} />}
+      {panel === "Diagnostics" && output && <RequestDiagnostics output={output} />}
       {hasOutput && <>
           {panel === "Body" && (response ? <>
             {(response.truncated || response.binary) && <p className="http-hint">
@@ -120,7 +123,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
             </dl>
           ) : <p className="http-hint">No response headers.</p>)}
           {panel === "Cookies" && (cookies.length ? <>
-            <p className="http-hint">Cookies sent by the server in this response. They aren’t stored or reused.</p>
+            <p className="http-hint">Cookies sent by the server. Use request Settings to control session cookie reuse.</p>
             <dl className="http-headers" aria-label="Response cookies">
               {cookies.map(({ value }, index) => {
                 const [pair, ...attributes] = value.split(";").map((part) => part.trim());

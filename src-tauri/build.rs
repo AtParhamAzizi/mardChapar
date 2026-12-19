@@ -5,6 +5,7 @@ fn main() {
             "workspace_state",
             "mutate_workspace",
             "send_http",
+            "clear_session_cookies",
             "curl_snippet",
             "code_snippet",
             "list_collections",

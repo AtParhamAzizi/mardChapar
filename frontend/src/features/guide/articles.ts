@@ -15,9 +15,19 @@ export const articles = [
     steps: [
       "Send a request and open Body in the Response panel. Enter the text to find in Find in body.",
       "Use Previous and Next to move between matches. Search covers the displayed preview, even if the response was truncated.",
-      "Open Cookies to see each Set-Cookie header with its value and attributes. These cookies are not reused on later requests.",
+      "Open Cookies to see each Set-Cookie header with its value and attributes. Use request Settings if you want to capture and reuse cookies.",
     ],
     example: "Search for a+b to match A+B without matching axb.",
+  },
+  {
+    title: "Reuse session cookies and diagnose a request",
+    summary: "Keep cookies for later requests and see where a send failed.",
+    steps: [
+      "Open request Settings and enable Use session cookies before sending the request that sets them.",
+      "Send another request to the same origin. Cookies are kept in memory for this workspace. Use Clear workspace cookies to discard them.",
+      "Open Diagnostics after a send. Check the HTTP version and timings, or use the reported failure stage to decide what to check next.",
+    ],
+    example: "For a 401 response, check authorization and look for a session cookie in the Cookies tab.",
   },
   {
     title: "Discover services in the local API catalog",

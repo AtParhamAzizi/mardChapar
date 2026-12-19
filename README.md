@@ -43,7 +43,9 @@ Open **Tests & logs** to see assertions and `console.log()` output. Read a varia
 
 In **Body**, use **Find in body** to search the displayed response preview. Search is case-insensitive and treats punctuation literally. Use **Previous** and **Next**, or **Shift+Enter** and **Enter**, to move between matches. For truncated responses, search covers the visible preview.
 
-Open **Cookies** to see each `Set-Cookie` header as a name, value, and attributes. Cookies with the same name appear separately. The app does not store them in a cookie jar or attach them to future requests.
+Open **Cookies** to see each `Set-Cookie` header as a name, value, and attributes. Cookies with the same name appear separately. To capture and reuse cookies, enable **Settings → Use session cookies**. Cookies stay in memory and are scoped to the workspace and exact origin (scheme, host, and port). A manual `Cookie` header takes precedence. Use **Clear workspace cookies** to reset the jar.
+
+Open **Diagnostics** after a send to see the HTTP version, time to response headers, and time through the body preview. When a request fails, the tab identifies the failed stage and suggests what to check.
 
 Open **Visualize** to view a complete JSON object or array as a table. When an object contains several top-level arrays, select the one to display. The table shows up to 100 rows and 20 columns; use **Body** to see the original response preview.
 

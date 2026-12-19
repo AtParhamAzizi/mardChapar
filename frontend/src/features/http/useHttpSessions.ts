@@ -10,6 +10,7 @@ export type HttpSession = HttpInput & {
   error: string;
   testFile?: File;
   caFile?: File;
+  useSessionCookies?: boolean;
   saved?: SavedRequest;
 };
 
@@ -54,11 +55,11 @@ export function useHttpSessions() {
   const send = async (id: number) => {
     if (running.current.has(id)) return;
     const session = sessions[id] ?? empty;
-    const { request, before, after, variables, testFile, caFile } = session;
+    const { request, before, after, variables, testFile, caFile, useSessionCookies } = session;
     running.current.add(id);
     update(id, { sending: true, error: "", output: null, responseRequestId: undefined });
     try {
-      const output = await sendHttp(id, { request, before, after, variables }, { testFile, caFile });
+      const output = await sendHttp(id, { request, before, after, variables }, { testFile, caFile, useSessionCookies });
       if (running.current.has(id)) {
         update(id, { output, variables: output.variables, error: output.error ?? "",
           responseRequestId: output.response && !hasDraftEdits(session) ? session.saved?.id : undefined });

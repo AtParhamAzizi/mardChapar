@@ -106,7 +106,14 @@ pub async fn mutate_workspace(
     desktop: State<'_, DesktopState>,
     change: WorkspaceChange,
 ) -> Result<DesktopSnapshot, CommandError> {
+    let deleted = match &change {
+        WorkspaceChange::Delete { id } => Some(*id),
+        _ => None,
+    };
     let state = desktop.store().await?.mutate(change).await?;
+    if let Some(id) = deleted {
+        desktop.http.clear_session_cookies(id);
+    }
     Ok(DesktopSnapshot::new(state, &desktop))
 }
 
@@ -116,7 +123,7 @@ pub async fn send_http(
     workspace_id: i64,
     input: HttpInput,
 ) -> Result<HttpOutput, CommandError> {
-    let mut output = desktop.http.run(input).await;
+    let mut output = desktop.http.run_in_workspace(workspace_id, input).await;
     if let Some(attempt) = output.attempt {
         let recorded = match desktop.store().await {
             Ok(store) => store.record_attempt(workspace_id, attempt).await.is_ok(),
@@ -128,6 +135,11 @@ pub async fn send_http(
         }
     }
     Ok(output)
+}
+
+#[tauri::command]
+pub fn clear_session_cookies(desktop: State<'_, DesktopState>, workspace_id: i64) {
+    desktop.http.clear_session_cookies(workspace_id);
 }
 
 #[tauri::command]

@@ -6,6 +6,7 @@
     "allow-workspace-state",
     "allow-mutate-workspace",
     "allow-send-http",
+    "allow-clear-session-cookies",
     "allow-curl-snippet",
     "allow-code-snippet",
     "allow-list-collections",

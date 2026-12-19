@@ -893,6 +893,35 @@ def verify_response_tools(app, origin):
     assert not app.find(".http-table b")
     assert app.js('return [...document.querySelectorAll(".http-table th")].map(el => el.textContent)') == ["name", "count"]
 
+    app.button("Settings", "//div[@aria-label='Request sections']")
+    app.click('//label[normalize-space(.)="Use session cookies"]/input', "xpath")
+    app.button("Body", "//div[@aria-label='Response sections']")
+    body = '[aria-label="Response body"]'
+
+    def send_for_cookie(expected):
+        app.button("Send")
+        wait_until(lambda: app.find(body), "cookie fixture response")
+        assert json.loads(app.js(f"return document.querySelector({json.dumps(body)}).textContent"))["sentCookie"] == expected
+
+    send_for_cookie(None)
+    send_for_cookie("demo=one==")
+    app.button("Clear workspace cookies")
+    wait_until(lambda: app.js('return [...document.querySelectorAll("[role=status]")].some(el => el.textContent === "Workspace cookies cleared.")'))
+    send_for_cookie(None)
+
+    app.js("""document.querySelector('[aria-label="Response sections"]').scrollIntoView({block: "center"})""")
+    app.button("Diagnostics")
+    diagnostics = '[aria-label="Request diagnostics"]'
+    wait_until(lambda: app.find(diagnostics), "request timings")
+    timings = app.js(f"return [...document.querySelector({json.dumps(diagnostics)}).querySelectorAll('dd')].map(el => el.textContent)")
+    assert timings[:2] == ["HTTP 200 OK", "HTTP/1.0"]
+    assert 0 <= int(timings[2].removesuffix(" ms")) <= int(timings[3].removesuffix(" ms"))
+
+    app.type('[aria-label="Request URL"]', "ftp://127.0.0.1", clear=True)
+    app.button("Send")
+    wait_until(lambda: app.js(f"return document.querySelector({json.dumps(diagnostics)})?.textContent.includes('Request setup')"),
+               "setup failure diagnostics without an HTTP response")
+
 
 def verify_saved_example(app):
     app.button("Examples")

@@ -1,6 +1,7 @@
 import { Plus, Save, Send, Terminal } from "lucide-react";
 import { useRef, useState } from "react";
-import { MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
+import { clearSessionCookies, MAX_CA_FILE_BYTES, MAX_TEST_FILE_BYTES, type BodyMode, type HttpVersion, type RequestDraft } from "../../services/http";
+import { errorMessage } from "../../services/workspaces";
 import { AuthorizationEditor } from "./AuthorizationEditor";
 import { SessionVariables } from "./SessionVariables";
 import { RequestFields } from "./RequestFields";
@@ -30,11 +31,25 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
   const [custom, setCustom] = useState(!standardMethods.includes(session.request.method));
   const [fileError, setFileError] = useState("");
   const [caError, setCaError] = useState("");
+  const [clearingCookies, setClearingCookies] = useState(false);
+  const [cookieMessage, setCookieMessage] = useState<{ text: string; error?: boolean }>();
   const filePicker = useRef<HTMLInputElement>(null);
   const caPicker = useRef<HTMLInputElement>(null);
   const { request, before, after, variables, sending, testFile, caFile } = session;
   const patchRequest = (patch: Partial<RequestDraft>) => update({ request: { ...request, ...patch } });
   const isBefore = section === "Pre-request";
+
+  async function clearCookies() {
+    setClearingCookies(true);
+    try {
+      await clearSessionCookies(workspaceId);
+      setCookieMessage({ text: "Workspace cookies cleared." });
+    } catch (cause) {
+      setCookieMessage({ text: errorMessage(cause), error: true });
+    } finally {
+      setClearingCookies(false);
+    }
+  }
 
   return (
     <div className="http-workbench">
@@ -54,7 +69,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         {session.saved && <p className="http-saved-label">
           <strong>{session.saved.name}</strong> · {hasDraftEdits(session) ? "Unsaved edits" : "Saved locally"}
         </p>}
-        <form className="http-send" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <form className="http-send" onSubmit={(event) => { event.preventDefault(); if (!clearingCookies) send(); }}>
           <select className="http-input http-method" aria-label="HTTP method" value={custom ? "custom" : request.method}
             disabled={sending} onChange={(event) => {
               const value = event.target.value;
@@ -70,7 +85,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
           <input className="http-input http-url" aria-label="Request URL" placeholder="localhost:8080/api"
             value={request.url} onChange={(event) => patchRequest({ url: event.target.value })}
             spellCheck={false} autoComplete="off" disabled={sending} />
-          <button className="button primary http-send-button" disabled={sending}><Send size={16} /> {sending ? "Sending…" : "Send"}</button>
+          <button className="button primary http-send-button" disabled={sending || clearingCookies}><Send size={16} /> {sending ? "Sending…" : "Send"}</button>
         </form>
         <div className="http-tabs" role="group" aria-label="Request sections">
           {sections.map((name) => <button className="http-tab" key={name} type="button"
@@ -144,6 +159,7 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
         {section === "Code" && <>
           <CodePreview request={request} before={before} variables={variables} disabled={sending} />
           {caFile && <p className="http-hint">Configure CA trust in the tool that runs the snippet. The selected CA file applies to Send.</p>}
+          {session.useSessionCookies && <p className="http-hint">Generated code does not include session cookies.</p>}
         </>}
         {section === "Settings" && <div className="http-editor">
           <label className="http-label">HTTP version
@@ -158,6 +174,18 @@ export function HttpWorkbench({ workspaceId, session, update, send, onNew, onSav
             <input className="http-input" type="number" min={100} max={120000} step={1} value={request.timeoutMs}
               onChange={(event) => patchRequest({ timeoutMs: Number(event.target.value) })} disabled={sending} />
           </label>
+          <div className="http-editor">
+            <label className="http-label">
+              <input type="checkbox" checked={session.useSessionCookies ?? false} disabled={sending || clearingCookies}
+                onChange={(event) => update({ useSessionCookies: event.target.checked })} />
+              Use session cookies
+            </label>
+            <p className="http-hint">Keep cookies in memory for this workspace and reuse them for matching requests to the same origin. An explicit Cookie header takes precedence.</p>
+            <button type="button" className="button self-start" disabled={sending || clearingCookies}
+              onClick={() => void clearCookies()}>Clear workspace cookies</button>
+            {cookieMessage && <p className={cookieMessage.error ? "error" : "http-hint"}
+              role={cookieMessage.error ? "alert" : "status"}>{cookieMessage.text}</p>}
+          </div>
           <div className="http-editor">
             <p className="http-hint">For a private HTTPS server, add a PEM CA file (up to 256 KiB). The app still verifies the hostname. Choose the file again when reopening the request.</p>
             <input ref={caPicker} type="file" accept=".pem,.crt,.cer" aria-label="CA certificate file" hidden disabled={sending}

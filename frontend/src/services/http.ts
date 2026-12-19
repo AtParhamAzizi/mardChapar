@@ -46,6 +46,7 @@ export type ResponsePreview = {
   binary: boolean;
   previewBytes: number;
   elapsedMs: number;
+  headersMs: number;
 };
 
 export type ScriptReport = {
@@ -60,6 +61,7 @@ export type HttpOutput = {
   variables: Variables;
   error: string | null;
   analyticsWarning: string | null;
+  phase: "prepare" | "beforeScript" | "exchange" | "afterScript" | "complete";
 };
 
 function readTestFile(file: File) {
@@ -81,13 +83,17 @@ function readTestFile(file: File) {
   });
 }
 
-export async function sendHttp(workspaceId: number, input: HttpInput, { testFile, caFile }: { testFile?: File; caFile?: File }) {
+export async function sendHttp(workspaceId: number, input: HttpInput, { testFile, caFile, useSessionCookies }: {
+  testFile?: File; caFile?: File; useSessionCookies?: boolean;
+}) {
   if (caFile && caFile.size > MAX_CA_FILE_BYTES) throw new Error("CA files must be 256 KiB or smaller.");
   const [fileData, caPem] = await Promise.all([
     input.request.bodyMode === "binary" && testFile ? readTestFile(testFile) : undefined,
     caFile?.text().catch(() => { throw new Error("Could not read the CA file. Choose it again and retry."); }),
   ]);
-  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData, caPem } });
+  return invoke<HttpOutput>("send_http", { workspaceId, input: { ...input, fileData, caPem, useSessionCookies } });
 }
+
+export const clearSessionCookies = (workspaceId: number) => invoke<void>("clear_session_cookies", { workspaceId });
 
 export const codeSnippet = (input: HttpInput, format: SnippetFormat) => invoke<Snippet>("code_snippet", { input, format });

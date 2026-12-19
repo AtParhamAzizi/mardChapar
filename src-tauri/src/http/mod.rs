@@ -1,5 +1,6 @@
 mod authorization;
 mod certificates;
+mod cookies;
 mod curl;
 mod digest;
 mod oauth;
@@ -89,6 +90,8 @@ pub struct HttpInput {
     pub variables: Variables,
     pub file_data: Option<String>,
     pub ca_pem: Option<String>,
+    #[serde(default)]
+    pub use_session_cookies: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -103,6 +106,7 @@ pub struct ResponsePreview {
     pub binary: bool,
     pub preview_bytes: usize,
     pub elapsed_ms: u64,
+    pub headers_ms: u64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -129,8 +133,20 @@ pub struct HttpOutput {
     pub reports: Vec<ScriptReport>,
     pub error: Option<String>,
     pub analytics_warning: Option<&'static str>,
+    pub phase: RequestPhase,
     #[serde(skip)]
     pub attempt: Option<AttemptMetrics>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RequestPhase {
+    #[default]
+    Prepare,
+    BeforeScript,
+    Exchange,
+    AfterScript,
+    Complete,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -143,6 +159,7 @@ pub struct HttpEngine {
     auto_client: OnceCell<reqwest::Client>,
     http1_client: OnceCell<reqwest::Client>,
     slots: Semaphore,
+    cookies: cookies::SessionCookies,
 }
 
 impl Default for HttpEngine {
@@ -151,12 +168,21 @@ impl Default for HttpEngine {
             auto_client: OnceCell::new(),
             http1_client: OnceCell::new(),
             slots: Semaphore::new(4),
+            cookies: cookies::SessionCookies::default(),
         }
     }
 }
 
 impl HttpEngine {
     pub async fn run(&self, input: HttpInput) -> HttpOutput {
+        self.run_in_workspace(0, input).await
+    }
+
+    pub(crate) fn clear_session_cookies(&self, workspace_id: i64) {
+        self.cookies.clear(workspace_id);
+    }
+
+    pub(crate) async fn run_in_workspace(&self, workspace_id: i64, input: HttpInput) -> HttpOutput {
         let mut output = HttpOutput {
             variables: input.variables,
             ..HttpOutput::default()
@@ -178,6 +204,9 @@ impl HttpEngine {
                 input.after,
                 input.file_data,
                 input.ca_pem,
+                input
+                    .use_session_cookies
+                    .then_some((&self.cookies, workspace_id)),
                 &mut output,
             )
             .await
@@ -194,12 +223,17 @@ impl HttpEngine {
         after: String,
         file_data: Option<String>,
         ca_pem: Option<String>,
+        cookie_session: Option<(&cookies::SessionCookies, i64)>,
         output: &mut HttpOutput,
     ) -> Result<(), String> {
         if after.len() > scripts::MAX_SCRIPT {
             return Err("Each script must be 64 KiB or smaller.".into());
         }
+        if !before.trim().is_empty() {
+            output.phase = RequestPhase::BeforeScript;
+        }
         let request = run_before(request, before, output).await?;
+        output.phase = RequestPhase::Prepare;
         let prepared = transport::prepare(&request, &output.variables)?;
         let client = if let Some(pem) = ca_pem {
             if prepared.url.scheme() != "https" {
@@ -212,9 +246,19 @@ impl HttpEngine {
         } else {
             self.client_for(prepared.http_version).await?.clone()
         };
-        output.response =
-            Some(transport::send(&client, prepared, file_data, &mut output.attempt).await?);
+        output.phase = RequestPhase::Exchange;
+        output.response = Some(
+            transport::send(
+                &client,
+                prepared,
+                file_data,
+                cookie_session,
+                &mut output.attempt,
+            )
+            .await?,
+        );
         if !after.trim().is_empty() {
+            output.phase = RequestPhase::AfterScript;
             let result = scripts::run(
                 Hook::After,
                 after,
@@ -225,6 +269,7 @@ impl HttpEngine {
             .await?;
             output.apply_hook(Hook::After, result)?;
         }
+        output.phase = RequestPhase::Complete;
         Ok(())
     }
 

@@ -10,6 +10,7 @@ use super::{
     AttemptMetrics, BodyMode, Field, HttpVersion, RequestDraft, RequestHeader, ResponsePreview,
     Variables,
     authorization::{SendAuthorization, insert_sensitive_header},
+    cookies::SessionCookies,
     urls,
 };
 
@@ -192,6 +193,7 @@ pub(super) async fn send(
     client: &Client,
     prepared: PreparedRequest<'_>,
     file_data: Option<String>,
+    cookie_session: Option<(&SessionCookies, i64)>,
     attempt: &mut Option<AttemptMetrics>,
 ) -> Result<ResponsePreview, String> {
     let request = client
@@ -202,10 +204,17 @@ pub(super) async fn send(
         PreparedBody::Text(text) => request.body(text),
         PreparedBody::File => request.body(decode_file(file_data)?),
     };
-    let request = request.build().map_err(network_error)?;
+    let mut request = request.build().map_err(network_error)?;
+    let cookies = cookie_session.zip(SessionCookies::origin(&request));
+    if let Some(((session, workspace), url)) = &cookies {
+        session.apply(*workspace, url, request.headers_mut());
+    }
     let started = Instant::now();
     let result = tokio::time::timeout(Duration::from_millis(prepared.timeout_ms), async {
         let response = exchange(client, request, prepared.authorization).await?;
+        if let Some(((session, workspace), url)) = cookies {
+            session.capture(workspace, &url, response.headers());
+        }
         read_preview(response, started).await
     })
     .await
@@ -299,6 +308,7 @@ async fn read_preview(
     mut response: reqwest::Response,
     started: Instant,
 ) -> Result<ResponsePreview, String> {
+    let headers_ms = elapsed_ms(started);
     let status = response.status();
     let http_version = match response.version() {
         Version::HTTP_09 => "HTTP/0.9",
@@ -355,5 +365,6 @@ async fn read_preview(
         binary,
         preview_bytes: preview.len(),
         elapsed_ms: elapsed_ms(started),
+        headers_ms,
     })
 }
