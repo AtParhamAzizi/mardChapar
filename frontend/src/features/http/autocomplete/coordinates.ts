@@ -8,6 +8,32 @@ export function editorGeometry(input: HTMLTextAreaElement) {
   if (canvas) canvas.font = css.font;
   const columnWidth = canvas?.measureText("M").width || parseFloat(css.fontSize) * 0.6;
   const tabSize = Number(css.tabSize) || 2;
+  const wrapLimit = input.wrap === "off" ? Infinity : Math.max(1, Math.floor(
+    (input.clientWidth - padX - parseFloat(css.paddingRight)) / columnWidth,
+  ));
+  const visualLines = () => {
+    const lines: { text: string; start: number }[] = [];
+    let offset = 0;
+    for (const line of input.value.split("\n")) {
+      let start = 0;
+      let column = 0;
+      let index = 0;
+      for (const char of line) {
+        let width = char === "\t" ? tabSize - column % tabSize : 1;
+        if (column > 0 && column + width > wrapLimit) {
+          lines.push({ text: line.slice(start, index), start: offset + start });
+          start = index;
+          column = 0;
+          width = char === "\t" ? tabSize : 1;
+        }
+        column += width;
+        index += char.length;
+      }
+      lines.push({ text: line.slice(start), start: offset + start });
+      offset += line.length + 1;
+    }
+    return lines;
+  };
   const columns = (text: string) => {
     let count = 0;
     for (const char of text) count += char === "\t" ? tabSize - count % tabSize : 1;
@@ -15,10 +41,17 @@ export function editorGeometry(input: HTMLTextAreaElement) {
   };
   return {
     anchor(position: number) {
-      const lines = input.value.slice(0, position).split("\n");
+      const lines = Number.isFinite(wrapLimit) ? visualLines() : undefined;
+      let line: number | undefined;
+      if (lines) {
+        line = 0;
+        while (line + 1 < lines.length && lines[line + 1].start <= position) line++;
+      }
+      const preceding = line === undefined ? input.value.slice(0, position).split("\n") : undefined;
+      const row = line !== undefined && line >= 0 ? lines?.[line] : undefined;
       const inset = 4;
-      const left = padX + columns(lines.at(-1) ?? "") * columnWidth - input.scrollLeft;
-      const top = padY + (lines.length - 1) * lineHeight - input.scrollTop;
+      const left = padX + columns(row ? row.text.slice(0, position - row.start) : preceding?.at(-1) ?? "") * columnWidth - input.scrollLeft;
+      const top = padY + (line ?? (preceding?.length ?? 1) - 1) * lineHeight - input.scrollTop;
       if (top + lineHeight < 0 || top >= input.clientHeight) return;
       const below = input.clientHeight - top - lineHeight - 2 * inset;
       const above = top - inset;
@@ -32,16 +65,19 @@ export function editorGeometry(input: HTMLTextAreaElement) {
     position(clientX: number, clientY: number) {
       const line = Math.floor((clientY - box.top - padY + input.scrollTop) / lineHeight);
       const column = (clientX - box.left - padX + input.scrollLeft) / columnWidth;
-      const lines = input.value.split("\n");
-      if (line < 0 || line >= lines.length || column < 0 || column >= columns(lines[line])) return;
-      let offset = 0;
+      if (line < 0 || column < 0) return;
+      const wrapped = Number.isFinite(wrapLimit) ? visualLines()[line] : undefined;
+      const lines = Number.isFinite(wrapLimit) ? undefined : input.value.split("\n");
+      const text = wrapped?.text ?? lines?.[line];
+      if (text === undefined || column >= columns(text)) return;
+      let offset = wrapped?.start ?? 0;
       let count = 0;
-      for (const char of lines[line]) {
+      for (const char of text) {
         count += char === "\t" ? tabSize - count % tabSize : 1;
         if (count > column) break;
         offset += char.length;
       }
-      for (let index = 0; index < line; index++) offset += lines[index].length + 1;
+      if (lines) for (let index = 0; index < line; index++) offset += lines[index].length + 1;
       return offset;
     },
   };

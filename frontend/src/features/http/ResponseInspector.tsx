@@ -8,11 +8,12 @@ import { RequestDiagnostics } from "./RequestDiagnostics";
 import { jsonTokens } from "./CodeEditor";
 import { JsonTree } from "./JsonTree";
 import { formatJson } from "./formatJson";
+import { markupTokens, smallPng } from "./responseMedia";
 
-type Panel = "Body" | "Headers" | "Cookies" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
+type Panel = "Body" | "Headers" | "Cookies" | "Timing" | "Tests & logs" | "Visualize" | "Examples" | "Diagnostics";
 const searchLimit = 2000;
 
-function SearchableBody({ body, syntax, onCapture }: { body: string; syntax: boolean; onCapture?: (value: string) => void }) {
+function SearchableBody({ body, syntax, onCapture }: { body: string; syntax?: "json" | "markup"; onCapture?: (value: string) => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const preview = useRef<HTMLPreElement>(null);
@@ -20,7 +21,7 @@ function SearchableBody({ body, syntax, onCapture }: { body: string; syntax: boo
   const [selected, setSelected] = useState("");
   const [wrap, setWrap] = usePreference("responseWrap", "off", ["off", "on"] as const);
   const [copyStatus, setCopyStatus] = useState("");
-  const tokens = useMemo(() => syntax ? jsonTokens(body) : undefined, [body, syntax]);
+  const tokens = useMemo(() => syntax === "json" ? jsonTokens(body) : syntax === "markup" ? markupTokens(body) : undefined, [body, syntax]);
   const { matches, capped } = useMemo(() => {
     const matches: { start: number; end: number }[] = [];
     if (query) {
@@ -65,7 +66,7 @@ function SearchableBody({ body, syntax, onCapture }: { body: string; syntax: boo
         maxLength={256} value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
-          if (event.key === "Escape") { setQuery(""); setIndex(0); }
+          if (event.key === "Escape" && query) { event.preventDefault(); setQuery(""); setIndex(0); }
         }} />
       <button className="button" type="button" disabled={!matches.length} onClick={() => move(-1)}>Previous</button>
       <button className="button" type="button" disabled={!matches.length} onClick={() => move(1)}>Next</button>
@@ -122,11 +123,13 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
   }, [response, contentType]);
   const cookies = response?.headers.filter(({ name }) => name === "set-cookie") ?? [];
   const displayBody = mode === "Pretty" && parsed ? parsed.pretty : response?.body;
+  const image = useMemo(() => response && smallPng(response, contentType), [response, contentType]);
+  const syntax = mode === "Pretty" ? parsed ? "json" : /\b(?:html|xml)\b/iu.test(contentType ?? "") ? "markup" : undefined : undefined;
   const reports = output?.reports ?? [];
   const tests = reports.flatMap((report) => report.tests);
   const hasOutput = !!response || reports.length > 0;
   const panels: Panel[] = hasOutput ? ["Body", "Headers", "Cookies", "Tests & logs"] : panel === "Tests & logs" ? ["Tests & logs"] : [];
-  if (response) panels.push("Visualize");
+  if (response) panels.push("Timing", "Visualize");
   if (output) panels.push("Diagnostics");
   if (requestId !== undefined) panels.push("Examples");
   const failed = tests.filter((test) => !test.passed).length;
@@ -181,7 +184,7 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
             <div className="response-modes" role="group" aria-label="Response body format">
               {(["Pretty", "Raw", "Preview"] as const).map((item) =>
                 <button type="button" className="http-tab" key={item} aria-pressed={mode === item}
-                  disabled={item === "Preview" && !parsed} onClick={() => setMode(item)}>{item}</button>)}
+                  disabled={item === "Preview" && !parsed && !image} onClick={() => setMode(item)}>{item}</button>)}
             </div>
             {mode === "Preview" && parsed ? <div className="json-tree" aria-label="JSON preview" key={response.body}>
               <JsonTree value={parsed.value} onCopy={async (text, kind) => {
@@ -189,7 +192,10 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
                 catch { setCopyTree("Could not access the clipboard."); }
               }} />
               <p className="http-hint" role="status">{copyTree}</p>
-            </div> : displayBody ? <SearchableBody key={mode} body={displayBody} syntax={mode === "Pretty" && !!parsed}
+            </div> : mode === "Preview" && image ? <figure className="response-image">
+              <img src={image} alt="PNG response" onError={(event) => { event.currentTarget.hidden = true; }} />
+              <figcaption>PNG response · {response.previewBytes.toLocaleString()} bytes. Use Raw to inspect the original bytes.</figcaption>
+            </figure> : displayBody ? <SearchableBody key={mode} body={displayBody} syntax={syntax}
               onCapture={response.binary || sending ? undefined : onCapture} /> :
               <p className="http-hint">The response has no body.</p>}
           </> : <p className="http-hint">No HTTP response was received.</p>)}
@@ -199,6 +205,13 @@ export function ResponseInspector({ workspaceId, output, sending, requestId, cap
                 <div key={index}><dt>{name}</dt><dd>{value}</dd></div>)}
             </dl>
           ) : <p className="http-hint">No response headers.</p>)}
+          {panel === "Timing" && response && <dl className="http-headers" aria-label="Measured request timing">
+            {typeof output?.queueMs === "number" && <div><dt>Queue</dt><dd>{output.queueMs.toLocaleString()} ms</dd></div>}
+            <div><dt>Until response headers</dt><dd>{response.headersMs.toLocaleString()} ms</dd></div>
+            <div><dt>{response.truncated ? "Read bounded preview" : "Read response body"}</dt>
+              <dd>{Math.max(0, response.elapsedMs - response.headersMs).toLocaleString()} ms</dd></div>
+            <div><dt>HTTP elapsed</dt><dd>{response.elapsedMs.toLocaleString()} ms</dd></div>
+          </dl>}
           {panel === "Cookies" && (cookies.length ? <>
             <p className="http-hint">Cookies sent by the server. Use request Settings to control session cookie reuse.</p>
             <dl className="http-headers" aria-label="Response cookies">

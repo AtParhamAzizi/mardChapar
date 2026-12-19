@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Field, RequestHeader } from "../../services/http";
+import { pastedFields } from "./fieldClipboard";
 
 const headerNames = ["Accept", "Accept-Language", "Authorization", "Cache-Control", "Content-Type",
   "Cookie", "If-Match", "If-None-Match", "Idempotency-Key", "User-Agent", "X-API-Key", "X-Request-ID"];
@@ -16,13 +17,24 @@ type Props = {
 
 export function RequestFields({ title, fields, onChange, disabled, hint, headerControls }: Props) {
   const suggestionsId = useId();
+  const [pasteStatus, setPasteStatus] = useState("");
 
   function edit(index: number, key: keyof Field, value: string) {
     onChange(fields.map((field, position) => position === index ? { ...field, [key]: value } : field));
   }
 
   return (
-    <div className="http-fields">
+    <div className="http-fields" onPaste={(event) => {
+      if (disabled || !(event.target instanceof HTMLInputElement) || event.target.type !== "text") return;
+      const result = pastedFields(event.clipboardData.getData("text/plain"), 128 - fields.length);
+      if (!result) return;
+      event.preventDefault();
+      if ("error" in result) setPasteStatus(result.error ?? "Could not paste the rows.");
+      else {
+        onChange([...fields, ...result.rows]);
+        setPasteStatus(`Added ${result.rows.length} row${result.rows.length === 1 ? "" : "s"} from the clipboard.`);
+      }
+    }}>
       <p className="http-hint">{hint && <>{hint} </>}{title} accept <code>{"{{variable}}"}</code> templates.</p>
       {headerControls && <datalist id={suggestionsId}>
         {headerNames.map((name) => <option key={name} value={name} />)}
@@ -48,6 +60,8 @@ export function RequestFields({ title, fields, onChange, disabled, hint, headerC
       ))}
       <button className="button" type="button" onClick={() => onChange([...fields, { name: "", value: "" }])}
         disabled={disabled || fields.length >= 128}><Plus size={16} /> Add row</button>
+      {fields.length > 0 && <p className="http-hint">{pasteStatus
+        ? <span role="status">{pasteStatus}</span> : "Paste tab-separated name and value pairs to append rows."}</p>}
     </div>
   );
 }

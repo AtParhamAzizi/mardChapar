@@ -1,9 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { editorGeometry } from "./autocomplete/coordinates";
-import type { Stage } from "./autocomplete/protocol";
+import type { Stage, SyntaxSpan } from "./autocomplete/protocol";
+import { requestLanguage } from "./autocomplete/client";
 import { useIntelliSense } from "./autocomplete/useIntelliSense";
 import type { VariableIndex } from "./autocomplete/variables";
 import { formatJson } from "./formatJson";
+import { bracketPairs, findLiteral, indentNewline, jsonIssue, markBrackets, scriptTokens } from "./editorEditing";
+import { usePreference } from "../../app/usePreference";
+import { Search, WrapText } from "lucide-react";
 
 export function jsonTokens(text: string) {
   const parts: { value: string; kind?: string }[] = [];
@@ -23,12 +27,22 @@ export function jsonTokens(text: string) {
   return parts;
 }
 
-export function CodeEditor({ label, value, edit, json, disabled, maxLength, placeholder, stage, variables }: {
+export function CodeEditor({ label, value, edit, json, disabled, maxLength, placeholder, stage, variables, snippet }: {
   label: string; value: string; edit: (value: string) => void;
   json?: boolean; disabled: boolean; maxLength?: number; placeholder?: string;
   stage?: Stage; variables?: VariableIndex;
+  snippet?: { label: string; text: string };
 }) {
   const [error, setError] = useState("");
+  const [checkedCode, setCheckedCode] = useState("");
+  const [classified, setClassified] = useState<{ code: string; syntax: SyntaxSpan[] }>();
+  const [caret, setCaret] = useState(-1);
+  const [search, showSearch] = useState<"find" | "replace">();
+  const [query, setQuery] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const [searchStatus, setSearchStatus] = useState("");
+  const [wrap, setWrap] = usePreference("editorWrap", "off", ["off", "on"] as const);
+  const findField = useRef<HTMLInputElement>(null);
   const gutter = useRef<HTMLPreElement>(null);
   const paint = useRef<HTMLPreElement>(null);
   const listId = useId();
@@ -38,6 +52,53 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
     ? editorGeometry(menu.input.current).anchor(menu.current.position) : undefined;
   const item = menu.items[menu.selected];
   const detail = item?.signature || item?.description ? item : menu.current?.detail;
+  const issue = useMemo(() => json && checkedCode === value ? jsonIssue(value) : undefined, [json, checkedCode, value]);
+  const issueId = useId();
+  useEffect(() => {
+    if (!json) return;
+    const timer = window.setTimeout(() => setCheckedCode(value), 220);
+    return () => window.clearTimeout(timer);
+  }, [value, json]);
+  useEffect(() => { if (search) findField.current?.focus(); }, [search]);
+  useEffect(() => {
+    if (!stage || !value || value.length > 65536) return;
+    let cancel: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      cancel = requestLanguage({ action: "syntax", stage, code: value, position: 0 }, ({ syntax }) => {
+        if (syntax) setClassified({ code: value, syntax });
+      });
+    }, 140);
+    return () => { window.clearTimeout(timer); cancel?.(); };
+  }, [value, stage]);
+  function insert(text: string, from: number, to: number, caret = from + text.length) {
+    const field = menu.input.current;
+    if (!field || disabled || (maxLength !== undefined && value.length - (to - from) + text.length > maxLength)) return;
+    menu.dismiss();
+    field.focus();
+    field.setSelectionRange(from, to);
+    if (!document.execCommand("insertText", false, text)) {
+      edit(value.slice(0, from) + text + value.slice(to));
+      requestAnimationFrame(() => field.setSelectionRange(caret, caret));
+    } else field.setSelectionRange(caret, caret);
+    menu.dismiss();
+    setError("");
+  }
+  function format() {
+    try {
+      const formatted = formatJson(value);
+      insert(formatted, 0, value.length, Math.min(menu.input.current?.selectionStart ?? 0, formatted.length));
+    } catch (cause) { setError(cause instanceof SyntaxError ? "Cannot format this body as strict JSON." : "The formatted body is too large."); }
+  }
+  function locate(direction: number) {
+    const field = menu.input.current;
+    if (!field || !query) return;
+    const match = findLiteral(value, query, direction < 0 ? field.selectionStart : field.selectionEnd, direction < 0);
+    setSearchStatus(match ? "Match selected." : "No matches.");
+    if (match) {
+      field.focus();
+      field.setSelectionRange(match.start, match.end);
+    }
+  }
   useEffect(() => {
     const pane = list.current;
     const option = pane?.children[menu.selected] as HTMLElement | undefined;
@@ -47,39 +108,94 @@ export function CodeEditor({ label, value, edit, json, disabled, maxLength, plac
       pane.scrollTop = option.offsetTop + option.offsetHeight - pane.clientHeight;
     }
   }, [menu.selected, menu.current]);
-  const parts = useMemo(() => json && value.length <= 65536 ? jsonTokens(value) : undefined, [json, value]);
+  const syntax = classified?.code === value ? classified.syntax : undefined;
+  const parts = useMemo(() => json && value.length <= 65536 ? jsonTokens(value) :
+    syntax ? scriptTokens(value, syntax) : undefined, [json, value, syntax]);
+  const pairs = useMemo(() => json || syntax ? bracketPairs(value, syntax) : undefined, [value, json, syntax]);
+  const bracket = pairs?.has(caret - 1) ? caret - 1 : caret;
+  const match = pairs?.get(bracket);
+  const painted = useMemo(() => parts && match !== undefined ? markBrackets(parts, bracket, match) : parts, [parts, bracket, match]);
   const lines = useMemo(() => Array.from({ length: Math.min(value.split("\n").length, 10000) },
     (_, index) => index + 1).join("\n"), [value]);
-  return <div className="http-editor">
-    {json && <div className="http-workbench-actions">
-      <button type="button" className="button" disabled={disabled || !value.trim()} onClick={() => {
-        try {
-          const formatted = formatJson(value);
-          edit(formatted);
-          setError("");
-        } catch (cause) { setError(cause instanceof SyntaxError ? "The body contains invalid JSON." : "The formatted body is too large."); }
-      }}>Format JSON</button>
-      {error && <span role="alert" className="http-failed">{error}</span>}
+  return <div className="http-editor" onKeyDown={(event) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (key === "f" || key === "h")) {
+      event.preventDefault();
+      event.stopPropagation();
+      showSearch(key === "h" && !disabled ? "replace" : "find");
+      findField.current?.focus();
+    } else if (event.altKey && event.shiftKey && key === "f" && json && !disabled) {
+      event.preventDefault();
+      format();
+    } else if (key === "escape" && search) {
+      event.preventDefault();
+      event.stopPropagation();
+      showSearch(undefined);
+      menu.input.current?.focus();
+    }
+  }}>
+    <div className="http-workbench-actions editor-tools">
+      {json && <button type="button" className="button" disabled={disabled || !value.trim()}
+        title="Format document (Alt + Shift + F)" onClick={format}>Format JSON</button>}
+      {snippet && <button type="button" className="button" disabled={disabled || !!value.trim()}
+        onClick={() => insert(snippet.text, 0, value.length)}>{snippet.label}</button>}
+      <button type="button" className="icon-button" title="Find in editor (Ctrl/Command + F)" aria-label="Find in editor"
+        aria-expanded={!!search} onClick={() => showSearch(search ? undefined : "find")}><Search size={15} /></button>
+      <button type="button" className="icon-button" title="Wrap editor lines" aria-label="Wrap editor lines" aria-pressed={wrap === "on"}
+        onClick={() => setWrap(wrap === "on" ? "off" : "on")}><WrapText size={16} /></button>
+    </div>
+    {search && <div className="http-workbench-actions editor-find" role="search" aria-label="Find in editor">
+      <input ref={findField} className="http-input" type="search" aria-label="Find text" value={query} maxLength={256}
+        onChange={(event) => { setQuery(event.target.value); setSearchStatus(""); }}
+        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); locate(event.shiftKey ? -1 : 1); } }} />
+      <button className="button" type="button" disabled={!query} onClick={() => locate(-1)}>Previous</button>
+      <button className="button" type="button" disabled={!query} onClick={() => locate(1)}>Next</button>
+      {!disabled && search === "find" && <button className="button" type="button" onClick={() => showSearch("replace")}>Replace…</button>}
+      {!disabled && search === "replace" && <>
+        <input className="http-input" aria-label="Replacement text" value={replacement} onChange={(event) => setReplacement(event.target.value)} />
+        <button className="button" type="button" disabled={!query} onClick={() => {
+          const field = menu.input.current;
+          if (!field) return;
+          if (value.slice(field.selectionStart, field.selectionEnd) === query) insert(replacement, field.selectionStart, field.selectionEnd);
+          else locate(1);
+        }}>Replace match</button>
+      </>}
+      <button className="button" type="button" onClick={() => { showSearch(undefined); menu.input.current?.focus(); }}>Close find</button>
+      {searchStatus && <span className="http-hint" role="status">{searchStatus}</span>}
     </div>}
-    <div className="code-editor">
+    {(error || issue) && <p className="http-hint http-failed" role="status" id={issueId}>{error || issue}</p>}
+    <div className="code-editor" data-wrap={wrap} data-invalid={!!issue || undefined}>
       <pre className="code-gutter" aria-hidden="true" ref={gutter}>{lines}</pre>
       <div className="code-editing-area">
-        {parts && <pre className="http-code code-paint" aria-hidden="true" ref={paint}>
-          {parts.map(({ value, kind }, index) => kind ? <span className={`token-${kind}`} key={index}>{value}</span> : value)}{"\n"}
+        {painted && <pre className="http-code code-paint" aria-hidden="true" ref={paint}>
+          {painted.map(({ value, kind }, index) => kind ? <span className={`token-${kind}`} key={index}>{value}</span> : value)}{"\n"}
         </pre>}
-        <textarea className="http-code code-input" ref={menu.input} data-highlight={!!parts && !!value} aria-label={label}
+        <textarea className="http-code code-input" ref={menu.input} data-highlight={!!painted && !!value} aria-label={label}
           value={value} disabled={disabled} maxLength={maxLength} placeholder={placeholder}
+          aria-invalid={!!issue || undefined} aria-describedby={error || issue ? issueId : undefined}
           aria-autocomplete={stage || variables ? "list" : undefined}
           aria-controls={anchor && item ? listId : undefined}
           aria-activedescendant={anchor && item ? listId + "-" + menu.selected : undefined}
-          wrap="off" spellCheck={false} onChange={(event) => {
+          wrap={wrap === "on" ? "soft" : "off"} spellCheck={false} onChange={(event) => {
             const field = event.target;
             setError("");
             edit(field.value);
             if (!(event.nativeEvent as InputEvent).isComposing) menu.schedule(field.value, field.selectionStart);
           }}
           onCompositionEnd={(event) => menu.schedule(event.currentTarget.value, event.currentTarget.selectionStart)}
-          onKeyDown={menu.keyDown} onBlur={menu.dismiss} onMouseDown={menu.dismiss}
+          onSelect={({ currentTarget }) => {
+            if (currentTarget.value === value) setCaret(currentTarget.selectionStart === currentTarget.selectionEnd ? currentTarget.selectionEnd : -1);
+          }}
+          onKeyDown={(event) => {
+            menu.keyDown(event);
+            if (event.defaultPrevented || event.nativeEvent.isComposing || !(stage || json) ||
+                event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            const { selectionStart, selectionEnd } = event.currentTarget;
+            const newline = indentNewline(value, selectionStart, selectionEnd);
+            event.preventDefault();
+            insert(newline.text, selectionStart, selectionEnd, newline.caret);
+          }} onBlur={menu.dismiss} onMouseDown={menu.dismiss}
           onMouseMove={menu.mouseMove} onMouseLeave={menu.mouseLeave}
           onScroll={(event) => {
             menu.dismiss();

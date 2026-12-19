@@ -5,6 +5,7 @@ import { editorGeometry } from "./coordinates";
 import type { LanguageResult, Stage, Suggestion } from "./protocol";
 import { templateCompletions } from "./variables";
 import type { VariableIndex } from "./variables";
+import { variableAt } from "../requestVariables";
 
 type Overlay = LanguageResult & { position: number; code: string; hover?: boolean };
 
@@ -128,7 +129,7 @@ export function useIntelliSense(value: string, edit: (code: string) => void, sta
     if (event.key.startsWith("Arrow") || ["Home", "End", "PageUp", "PageDown"].includes(event.key)) dismiss();
   }
   function mouseMove(event: MouseEvent<HTMLTextAreaElement>) {
-    if (!stage || value.length > 65536 || (current && !current.hover) || event.buttons ||
+    if ((!stage && !variables) || value.length > 65536 || (current && !current.hover) || event.buttons ||
         ((timer.current !== undefined || cancel.current) && hoverPosition.current === undefined)) return;
     const field = event.currentTarget;
     const position = editorGeometry(field).position(event.clientX, event.clientY);
@@ -140,6 +141,16 @@ export function useIntelliSense(value: string, edit: (code: string) => void, sta
     const code = field.value;
     timer.current = window.setTimeout(() => {
       timer.current = undefined;
+      const reference = variables && variableAt(code, position);
+      if (reference) {
+        const item = variables?.find(({ name }) => name === reference.name);
+        const detail = { signature: reference.name, description: item
+          ? `${item.source} · ${item.type} · ${item.source === "Dynamic" ? "Generated when sent" : "Value hidden"}`
+          : "Unresolved in the current session and environment." };
+        show({ items: [], detail, position, code, hover: true });
+        return;
+      }
+      if (!stage) return;
       cancel.current = requestLanguage({ action: "hover", stage, code, position }, ({ detail }) => {
         cancel.current = undefined;
         if (detail && input.current?.value === code && hoverPosition.current === position) {

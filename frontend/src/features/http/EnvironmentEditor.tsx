@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Variables } from "../../services/http";
 import { SessionVariables } from "./SessionVariables";
 import { CollectionDialog } from "./CollectionDialogs";
 import { ImportEnvironment, ShareEnvironment } from "./EnvironmentExchange";
 import { environmentNameError, type SessionEnvironment } from "./variableValues";
+import { compareEnvironments } from "./variableComparison";
 
 const maxEnvironments = 16;
 
@@ -21,7 +22,10 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
   const [exchange, setExchange] = useState<"share" | "import">();
   const [imported, setImported] = useState("");
   const [naming, setNaming] = useState<"rename" | "duplicate">();
+  const [comparison, setComparison] = useState("");
   const selected = environments.find((item) => item.name === active);
+  const other = environments.find((item) => item.name === comparison && item !== selected);
+  const differences = useMemo(() => selected && other ? compareEnvironments(selected, other).filter(({ status }) => status !== "Same") : [], [selected, other]);
   const atLimit = environments.length >= maxEnvironments;
   function updateSelected(environment: SessionEnvironment) {
     onChange(environments.map((item) => item === selected ? environment : item), environment.name);
@@ -76,6 +80,17 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
         setImported(environment.name);
       }} />}
     {selected && <>
+      {environments.length > 1 && <details className="url-variable-preview">
+        <summary>Compare environments</summary>
+        <label className="http-label">Compare active environment with
+          <select className="http-input" value={other?.name ?? ""} onChange={(event) => setComparison(event.target.value)}>
+            <option value="">Select environment</option>
+            {environments.filter((item) => item !== selected).map(({ name }) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        {other && (differences.length ? <ul className="http-variable-review">{differences.map(({ name, status }) =>
+          <li key={name}><code>{name}</code><span>{status}</span></li>)}</ul> : <p className="http-hint" role="status">No differences.</p>)}
+      </details>}
       {naming && <EnvironmentNameDialog mode={naming} selected={selected}
         names={environments.filter((item) => naming === "duplicate" || item !== selected).map((item) => item.name)}
         onClose={() => setNaming(undefined)} onSave={(nextName) => {
@@ -88,7 +103,12 @@ export function EnvironmentEditor({ environments, active, overrides, disabled, o
         }} />}
       <SessionVariables key={`${selected.name}:${initialQuery ?? ""}`} initialQuery={initialQuery}
         variables={selected.variables} disabled={disabled} environment overrides={overrides}
-        disabledVariables={selected.disabledVariables} onToggle={(key) => {
+        disabledVariables={selected.disabledVariables}
+        onToggleMany={(keys, enabled) => {
+          const off = new Set(selected.disabledVariables);
+          for (const key of keys) if (enabled) off.delete(key); else off.add(key);
+          updateSelected({ ...selected, disabledVariables: [...off] });
+        }} onToggle={(key) => {
           const off = selected.disabledVariables ?? [];
           updateSelected({ ...selected, disabledVariables: off.includes(key) ? off.filter((name) => name !== key) : [...off, key] });
         }}

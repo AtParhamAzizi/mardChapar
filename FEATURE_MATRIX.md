@@ -19,8 +19,9 @@ Status records the strongest available verification. `PLANNED` means no producti
 | Collection import/export | VERIFIED_OFFLINE | Native v1/v2 JSON; see `docs/collection-v*.schema.json` and `tests/collections.rs` |
 | Postman v2.1, OpenAPI, cURL, HAR interchange | PLANNED | No import compatibility layer for these formats |
 | Environment switching, sharing, and import | VERIFIED_OFFLINE | Session-only environments; desktop acceptance and frontend variable tests |
-| Workspace session variables and dynamic values | VERIFIED_OFFLINE | Templates, scripted variables, and environment precedence in loopback acceptance |
-| Persistent or global/collection variables | PLANNED | In-memory session and environment scopes are available |
+| Workspace variables and dynamic values | VERIFIED_OFFLINE | Templates, scripted variables, and environment precedence in loopback acceptance |
+| Persistent workspace variables and per-value reveal | VERIFIED_OFFLINE | `MARDCHAPAR_ACCEPTANCE_VARIABLES_ONLY=1 scripts/offline-linux.sh` checks masked display, reveal, reuse, and removal across restarts |
+| Global and collection variables | PLANNED | Workspace and session environment scopes are available |
 | Capture response text as session variable | VERIFIED_OFFLINE | Response selection and reuse in desktop acceptance |
 | History | VERIFIED_OFFLINE | Memory-only lookup with method, label, outcome, and timing; no bodies or raw URLs |
 | Request tabs and duplication | VERIFIED_OFFLINE | Tab shortcuts and duplication in desktop acceptance |

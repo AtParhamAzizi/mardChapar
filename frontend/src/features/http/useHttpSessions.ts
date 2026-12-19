@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadRequest, type RequestLocation, type SavedRequest } from "../../services/collections";
-import { cancelHttp, sendHttp, type HttpInput, type HttpOutput } from "../../services/http";
+import { cancelHttp, sendHttp, type HttpInput, type HttpOutput, type Variables } from "../../services/http";
 import { cancelledOutput, mergeVariableChanges, RequestFlights, type Flight, type RequestExecution } from "./requestExecution";
 import { enabledEnvironmentValues, type SessionEnvironment } from "./variableValues";
 import { maxRequestTabs, persistRequestSession, readRequestSession } from "./requestSessionStorage";
+import { moveTab } from "./tabOrder";
+import { loadWorkspaceVariables, saveWorkspaceVariables } from "../../services/workspaces";
 export { maxRequestTabs } from "./requestSessionStorage";
 
 export type RequestTab = Pick<HttpInput, "request" | "before" | "after"> & {
@@ -49,13 +51,23 @@ export function useHttpSessions(restoreDrafts: boolean) {
   const nextTab = useRef(1);
   const nextHistory = useRef(1);
   const restored = useRef(new Set<number>());
+  const savedVariables = useRef(new Map<number, Variables>());
+  const savingVariables = useRef(new Set<number>());
+  const [variableLoadErrors, setVariableLoadErrors] = useState<Record<number, boolean>>({});
+  const [variableSaveErrors, setVariableSaveErrors] = useState<Record<number, boolean>>({});
   const [persistError, setPersistError] = useState(false);
   const restore = useCallback(async (id: number) => {
     if (restored.current.has(id)) return;
     const cached = readRequestSession(id, restoreDrafts);
     restored.current.add(id);
-    if (!cached) return;
-    const candidates = await Promise.all(cached.tabs.map(async ({ id: tabId, savedId, draft }) => {
+    const stored = await loadWorkspaceVariables(id).catch(() => undefined);
+    if (!restored.current.has(id)) return;
+    if (!stored) {
+      restored.current.delete(id);
+      setVariableLoadErrors((errors) => ({ ...errors, [id]: true }));
+      return;
+    }
+    const candidates = await Promise.all((cached?.tabs ?? []).map(async ({ id: tabId, savedId, draft }) => {
       const saved = savedId === undefined ? undefined : await loadRequest(id, savedId).catch(() => undefined);
       if (savedId !== undefined && !saved && !draft) return undefined;
       return { ...emptyTab, ...(draft ?? saved?.content), id: tabId, saved };
@@ -63,10 +75,28 @@ export function useHttpSessions(restoreDrafts: boolean) {
     const tabs = candidates.filter((tab): tab is NonNullable<typeof tab> => !!tab);
     nextTab.current = Math.max(nextTab.current, ...tabs.map(({ id: tabId }) => tabId + 1));
     if (!restored.current.has(id)) return;
-    if (tabs.length) setSessions((previous) => previous[id] ? previous : { ...previous, [id]: {
-      ...emptyWorkspace, tabs, active: tabs.some(({ id: tabId }) => tabId === cached.active) ? cached.active : tabs[0].id,
-    } });
+    savedVariables.current.set(id, stored);
+    const active = cached?.active;
+    setSessions((previous) => ({ ...previous, [id]: {
+      ...emptyWorkspace, variables: stored, ...(tabs.length ? {
+        tabs, active: active !== undefined && tabs.some(({ id: tabId }) => tabId === active) ? active : tabs[0].id,
+      } : {}),
+    } }));
   }, [restoreDrafts]);
+  useEffect(() => {
+    for (const [key, { variables }] of Object.entries(sessions)) {
+      const id = Number(key);
+      if (savedVariables.current.get(id) === variables || savingVariables.current.has(id) || variableSaveErrors[id]) continue;
+      savingVariables.current.add(id);
+      const settle = (failed: boolean) => {
+        savingVariables.current.delete(id);
+        if (!savedVariables.current.has(id)) return;
+        if (!failed) savedVariables.current.set(id, variables);
+        setVariableSaveErrors((errors) => ({ ...errors, [id]: failed }));
+      };
+      void saveWorkspaceVariables(id, variables).then(() => settle(false), () => settle(true));
+    }
+  }, [sessions, variableSaveErrors]);
   useEffect(() => {
     function persist() {
       let failed = false;
@@ -103,6 +133,7 @@ export function useHttpSessions(restoreDrafts: boolean) {
       running.current.finish(id, tab, flight);
     }
     restored.current.delete(id);
+    savedVariables.current.delete(id);
     persistRequestSession(id);
     setSessions((previous) => {
       const next = { ...previous };
@@ -236,8 +267,20 @@ export function useHttpSessions(restoreDrafts: boolean) {
     },
     tabs: (id: number) => workspace(id).tabs,
     history: (id: number) => workspace(id).history,
+    variableLoadStatus: (id: number) => sessions[id] ? "ready" : variableLoadErrors[id] ? "failed" : "loading",
+    variableSaveStatus: (id: number) => variableSaveErrors[id] ? "failed" :
+      sessions[id] && sessions[id].variables !== savedVariables.current.get(id) ? "saving" : "saved",
+    reloadVariables: (id: number) => {
+      setVariableLoadErrors((errors) => ({ ...errors, [id]: false }));
+      void restore(id);
+    },
+    retrySaveVariables: (id: number) => setVariableSaveErrors((errors) => ({ ...errors, [id]: false })),
     clearHistory: (id: number) => change(id, (state) => ({ ...state, history: [] })),
     update: (id: number, patch: Partial<HttpSession>) => patchTab(id, selected(id).id, patch),
+    reorderTab: (id: number, tab: number, target: number) => change(id, (state) => {
+      const tabs = moveTab(state.tabs, tab, target);
+      return tabs === state.tabs ? state : { ...state, tabs };
+    }),
     send, cancel, forget, setDraft, addTab, selectTab, closeTab, relocate, restore, persistError,
   };
 }

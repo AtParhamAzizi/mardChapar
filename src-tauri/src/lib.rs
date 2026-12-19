@@ -27,6 +27,8 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::workspace_state,
             commands::mutate_workspace,
+            commands::workspace_variables,
+            commands::save_workspace_variables,
             commands::send_http,
             commands::send_http_execution,
             commands::cancel_http,

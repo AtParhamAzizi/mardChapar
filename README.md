@@ -4,13 +4,13 @@
 
 mardChapar is an offline-first API development platform built incrementally. The desktop opens to the **HTTP client**, where you can send standard or custom HTTP methods, edit query parameters, headers and bodies, inspect responses, and run JavaScript checks.
 
-Switch between **Black Crimson** and **White Crimson** from the toolbar or **Settings → Appearance**. mardChapar saves your choice, sidebar mode, split orientation, and response wrapping locally.
+Switch between **Black Crimson** and **White Crimson** from the toolbar. **Settings → Appearance** also offers **System**, **Midnight**, and **High Contrast**, with accent, density, editor font size, and motion preferences. The app stores appearance, sidebar width, split, response visibility, and wrapping preferences on this device.
 
-Press **Ctrl/Cmd+K** to open the command palette. Use **Ctrl/Cmd+Shift+T** to add a request tab, **Ctrl/Cmd+Shift+D** to duplicate it, **Ctrl/Cmd+Enter** to send, and **Ctrl/Cmd+S** to save. Use **Ctrl+Tab** or **Ctrl+Shift+Tab** to switch request tabs.
+Press **Ctrl/Cmd+K** or **Ctrl/Cmd+Shift+F** to open search and commands. The palette lists recent commands first when the search field is empty. Use **Ctrl/Cmd+Shift+T** to add a request tab, **Ctrl/Cmd+Shift+D** to duplicate it, **Ctrl/Cmd+Enter** to send, and **Ctrl/Cmd+S** to save. Use **Ctrl+Tab** or **Ctrl+Shift+Tab** to switch tabs and **Ctrl/Cmd+W** to close the current tab. Drag tabs to reorder them or focus one and press **Alt+Shift+Left/Right**. **Ctrl/Cmd+B** toggles the sidebar.
 
-Search by request name, method, collection, folder, environment, variable name, or recent request label. Creating or opening a request preserves the other tabs. Saved tabs reopen automatically; **Settings → Work session** can also restore unsaved drafts, including any text entered into URLs, headers, bodies, or scripts. Session variable values, attached files, cookies, responses, and history are not part of tab restoration.
+Search by request name, method, collection, folder, environment, variable name, or recent request label. Creating or opening a request preserves the other tabs. Saved tabs reopen automatically; **Settings → Work session** can also restore unsaved drafts, including any text entered into URLs, headers, bodies, or scripts. Workspace variables are stored separately from tabs. Attached files, cookies, responses, and history are not restored.
 
-The response viewer offers **Pretty**, **Raw**, and a collapsible **Preview** with JSON path and value copying. Complete text bodies can be downloaded. Use the split button on a wide window to place the request and response side by side, then drag the divider or focus it and use the arrow keys. In **Collections**, add nested folders, create requests directly in a folder, or move saved requests by dragging them or using **Move**. **History** keeps up to 100 attempts per workspace while the app is open; it omits URLs and payloads.
+The response viewer offers **Pretty**, **Raw**, and a collapsible **Preview** with JSON path and value copying. It also previews complete small PNGs. HTML and XML are displayed as source. Complete text bodies can be downloaded. Use the split button on a wide window to place the request and response side by side, then drag the divider or focus it and use the arrow keys. Use **Hide response** to reclaim space. In **Collections**, add nested folders, create requests directly in a folder, or move saved requests by dragging them or using **Move**. **History** keeps up to 100 attempts per workspace while the app is open; it omits URLs and payloads.
 
 ## Quick start: Send, save, and test
 
@@ -42,12 +42,14 @@ Pre-request scripts can edit `mc.request` before the app resolves `{{name}}` in 
 
 In Scripts, type `mc.` or press **Ctrl+Space** (**Cmd+Space** also works where the OS leaves it available) for JavaScript completions. Use the arrow keys to select an item, **Enter** or **Tab** to insert it, and **Escape** to dismiss. Hover over a symbol to see its type and available documentation. Type `{{` in a script or text body to insert a request template reference from the session, the active environment, or the dynamic defaults. These references are expanded in request fields; use `mc.getvariable(name)` to read a variable directly in JavaScript.
 
+The body and script editors support **Ctrl/Cmd+F** to find text and **Ctrl/Cmd+H** to replace a match. JSON and JavaScript offer syntax highlighting, matching brackets, and automatic indentation. In a JSON body, malformed JSON is flagged inline; use **Format JSON** or **Alt+Shift+F** to format strict JSON. To append rows to a request table, paste tab-separated name and value pairs into a row field.
+
 ```js
 mc.test("Status is OK", () => mc.response.status === 200);
 mc.setvariable("last_status", mc.response.status);
 ```
 
-Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Session variables, environments, live responses, history, and test results clear on exit. Saved tabs reopen; unsaved drafts reopen only if you enable **Restore unsaved request drafts** in Settings. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
+Open **Tests & logs** to see assertions and `console.log()` output. Read a variable with `mc.getvariable("last_status")`, reuse it as `{{last_status}}`, or remove it with `mc.unsetvariable("last_status")`. Workspace variables, including script-created and captured values, stay on this device until removed. Environments, live responses, history, and test results clear on exit. Saved tabs reopen; unsaved drafts reopen only if you enable **Restore unsaved request drafts** in Settings. Saved requests keep their configuration and JavaScript source. Scripts are synchronous and can prepare the outgoing request or inspect its response. TLS certificates are verified; redirects are shown as responses.
 
 ### Switch environments
 
@@ -55,9 +57,13 @@ Open **Environments** in the request editor and create a group such as **Local**
 
 Use **Rename environment** to change the active environment’s name, or **Duplicate environment** to make a separate copy of its values and on/off settings. Clear a variable’s checkbox to keep its value without using it in requests, scripts, or code previews. Recheck it to use the saved value again.
 
-Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the session scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
+Values in **Variables** override matching names in the active environment. Send, code previews, and `mc.getvariable()` follow that order. Scripts write to the workspace scope; removing an override exposes the environment value again. Environments and their values stay in the workspace session and clear when the app closes.
+
+In **Variables**, click the eye next to a name to show or hide that value. The value starts hidden each time you open the tab. Masking is display-only: workspace variables are saved without encryption in the local database.
 
 Under **Variables → Variables used in this request**, review where each reference appears and whether it comes from the session, the active environment, or a dynamic default. The list flags missing and empty values without showing their contents, and reflects the draft before pre-request scripts run.
+
+Below the URL, expand the variable preview to identify missing references and jump to the relevant variable editor. Hovering over a template reference in the code editor shows its scope and type. These views hide values. In **Environments**, compare two variable sets without revealing their contents, or filter the variables and use **Enable shown** or **Disable shown** to change their availability.
 
 To share an environment offline, select it in **Environments → Share environment**, check the values you want to include, and prepare the JSON. The JSON contains only the selected environment values in plain text; leave credentials unchecked. The recipient can paste it into **Import environment** and review the names before adding it as a new session environment.
 
@@ -68,6 +74,8 @@ Use `{{$guid}}` for a UUID, `{{$timestamp}}` for Unix seconds, or `{{$isoTimesta
 ### Inspect responses
 
 In **Body**, use **Find in body** to search the displayed response preview. Search is case-insensitive and treats punctuation literally. Use **Previous** and **Next**, or **Shift+Enter** and **Enter**, to move between matches. For truncated responses, search covers the visible preview.
+
+Open **Timing** to see queue time when reported, time until response headers, and time spent reading the body or its bounded preview. The app does not report separate DNS or TLS timings.
 
 Open **Cookies** to see each `Set-Cookie` header as a name, value, and attributes. Cookies with the same name appear separately. To capture and reuse cookies, enable **Settings → Use session cookies**. Cookies stay in memory and are scoped to the workspace and exact origin (scheme, host, and port). A manual `Cookie` header takes precedence. Use **Clear workspace cookies** to reset the jar.
 
@@ -105,7 +113,7 @@ For an HTTPS service signed by a private CA, use **Settings → Choose CA file**
 
 ### Request authorization
 
-Under **Variables**, set a name and value for each credential. In **Authorization**, select **Basic Auth** or **Bearer Token** and enter the variable names without `{{ }}`. Saved requests keep the names; the values clear when the app closes. If you already have an `Authorization` header, disable that row or choose **No Auth** to keep using it. Generated code can include resolved credentials.
+Under **Variables**, set a name and value for each credential. In **Authorization**, select **Basic Auth** or **Bearer Token** and enter the variable names without `{{ }}`. Saved requests keep the names; workspace variable values stay in the local database until removed. If you already have an `Authorization` header, disable that row or choose **No Auth** to keep using it. Generated code can include resolved credentials.
 
 For **API Key**, enter the name your provider expects (such as `X-API-Key`) and choose the required location: **Header** or **Query parameter**. Enter the session variable name in **Key value variable**. Remove any matching query parameter from the URL or Query tab, or disable a matching Headers row before sending.
 

@@ -3,6 +3,7 @@ mod catalog;
 mod collections;
 mod examples;
 mod inventory;
+mod variables;
 mod workspaces;
 
 use std::{path::Path, time::Duration};
@@ -27,6 +28,10 @@ pub enum StoreError {
     InvalidName,
     #[error("Maximum concurrent requests must be between 1 and 100.")]
     InvalidConcurrency,
+    #[error(
+        "Use valid variable names and keep workspace variables within 128 entries and 64 KiB total."
+    )]
+    InvalidVariables,
     #[error("That workspace name is already in use.")]
     DuplicateName,
     #[error("That workspace no longer exists.")]

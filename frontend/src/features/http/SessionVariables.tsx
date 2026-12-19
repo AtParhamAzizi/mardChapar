@@ -1,11 +1,27 @@
 import { useState } from "react";
-import type { Variables } from "../../services/http";
+import { Eye, EyeOff } from "lucide-react";
+import type { Json, Variables } from "../../services/http";
 import { setTextVariable } from "./variableValues";
 
-export function SessionVariables({ variables, disabled, onChange, environment = false, overrides, disabledVariables, onToggle, initialQuery }: {
+function VariableValue({ name, value }: { name: string; value: Json }) {
+  const [revealed, setRevealed] = useState<{ value: Json }>();
+  const visible = revealed !== undefined && Object.is(revealed.value, value);
+  return <div className="variable-value">
+    <code className="variable-value-text" aria-label={visible ? undefined : "Value hidden"}>
+      {visible ? typeof value !== "string" ? JSON.stringify(value) : value || "(empty)" : "••••••••"}
+    </code>
+    <button type="button" className="icon-button" aria-label={`${visible ? "Hide" : "Show"} value for ${name}`}
+      title={visible ? "Hide value" : "Show value"} onClick={() => setRevealed(visible ? undefined : { value })}>
+      {visible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+    </button>
+  </div>;
+}
+
+export function SessionVariables({ variables, disabled, onChange, environment = false, overrides, disabledVariables, onToggle, onToggleMany, initialQuery }: {
   variables: Variables; disabled: boolean; onChange: (variables: Variables) => void; environment?: boolean; overrides?: Variables;
   disabledVariables?: string[];
   onToggle?: (name: string) => void;
+  onToggleMany?: (names: string[], enabled: boolean) => void;
   initialQuery?: string;
 }) {
   const [name, setName] = useState("");
@@ -19,8 +35,8 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
 
   return <div className="http-editor">
     {environment
-      ? <p className="http-hint">Session variables with the same name override these values. Clear a checkbox to turn off an environment variable and keep its value.</p>
-      : <p className="http-hint">Session variables stay in this workspace and clear when the app closes. Add a variable here or set it with <code>mc.setvariable("name", value)</code>.</p>}
+      ? <p className="http-hint">Workspace variables with the same name override these values. Clear a checkbox to turn off an environment variable and keep its value.</p>
+      : <p className="http-hint">Variables are saved in this workspace until you remove them. Values are hidden by default and stored locally without encryption.</p>}
     <form className="http-editor" onSubmit={(event) => {
       event.preventDefault();
       try {
@@ -52,12 +68,22 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
       <input type="search" className="http-input" aria-label="Filter variables" placeholder="Filter by variable name"
         value={query} onChange={(event) => setQuery(event.target.value)} />
       {!matches.length && <p className="http-hint" role="status">No variables match this filter.</p>}
+      {onToggleMany && matches.length > 1 && <div className="http-workbench-actions">
+        <button type="button" className="button" disabled={disabled || !matches.some((key) => disabledVariables?.includes(key))}
+          onClick={() => onToggleMany(matches, true)}>Enable shown</button>
+        <button type="button" className="button" disabled={disabled || matches.every((key) => disabledVariables?.includes(key))}
+          onClick={() => onToggleMany(matches, false)}>Disable shown</button>
+      </div>}
       <ul className="http-variables">{matches.map((key) => <li key={key}>
-        {onToggle && <input type="checkbox" aria-label={`Use variable ${key}`} checked={!disabledVariables?.includes(key)}
-          disabled={disabled} onChange={() => onToggle(key)} />}
-        <code>{`{{${key}}}`}</code>
-        {disabledVariables?.includes(key) ? <span> · Off</span>
-          : overrides && Object.hasOwn(overrides, key) && <span> · Overridden</span>}
+        <div className="variable-name">
+          {onToggle && <input type="checkbox" aria-label={`Use variable ${key}`} checked={!disabledVariables?.includes(key)}
+            disabled={disabled} onChange={() => onToggle(key)} />}
+          <code>{`{{${key}}}`}</code>
+          {disabledVariables?.includes(key) ? <span>Off</span>
+            : overrides && Object.hasOwn(overrides, key) && <span>Overridden</span>}
+        </div>
+        <VariableValue name={key} value={variables[key]} />
+        <div className="variable-actions">
         <button className="http-tab" type="button" aria-label={`Edit variable ${key}`} disabled={disabled} onClick={() => {
           setName(key); setValue(""); setEditing(true); setError("");
         }}>Edit</button>
@@ -68,10 +94,11 @@ export function SessionVariables({ variables, disabled, onChange, environment = 
           onChange(next);
           setError("");
         }}>Remove</button>
+        </div>
       </li>)}</ul>
       <button className="button self-start" type="button" disabled={disabled} onClick={() => { setRemoved(variables); onChange({}); }}>Clear variables</button>
     </> : <p className="http-hint">{environment ? "No environment variables yet." : "No session variables yet."}</p>}
-    {removed && !environment && <p className="http-hint" role="status">Session variables removed. <button className="button"
+    {removed && !environment && <p className="http-hint" role="status">Workspace variables removed. <button className="button"
       type="button" disabled={disabled} onClick={() => { onChange({ ...removed, ...variables }); setRemoved(undefined); }}>Undo</button></p>}
   </div>;
 }

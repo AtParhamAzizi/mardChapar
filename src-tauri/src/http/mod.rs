@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use scripts::{Hook, HookOutput};
 
-type Variables = BTreeMap<String, Value>;
+pub type Variables = BTreeMap<String, Value>;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -482,7 +482,7 @@ impl HttpOutput {
     }
 }
 
-fn validate_variables(variables: &Variables) -> Result<(), String> {
+pub(crate) fn validate_variables(variables: &Variables) -> Result<(), String> {
     if variables.len() > 128
         || variables.keys().any(|name| !valid_variable_name(name))
         || serde_json::to_vec(variables).map_or(true, |data| data.len() > 64 * 1024)

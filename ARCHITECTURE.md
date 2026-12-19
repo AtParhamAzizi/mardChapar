@@ -53,9 +53,9 @@ The HTTP result adds a structured error with stable code, category, safe message
 
 Collections and saved request templates use SQLite. Collection names are unique within a workspace. Creating a collection from Save and writing the request share a transaction. The collection listing returns names and methods without loading template contents; opening a request fetches its full configuration and hooks. Reads and writes bind the workspace ID, and a composite foreign key enforces that saved requests and collections have the same workspace.
 
-Environments and history are scoped to the in-memory workspace session. Session/script variables override the active environment; unresolved templates fail validation. Collection, folder, and global variable scopes and native secure credential storage are future work.
+Environments and history are scoped to the in-memory workspace session. Workspace variables, including script changes, are stored in SQLite per workspace and override the active environment; unresolved templates fail validation. Desktop variable writes are serialized per workspace, and deleting a workspace cascades to its stored variables. Collection, folder, and global variable scopes and native secure credential storage are future work.
 
-The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. Session variables, responses, and logs stay in memory. Unsaved draft text is persisted only with the user’s restore preference. Mutations made by scripts when sending a request do not alter the saved request template.
+The interactive hooks run in fresh QuickJS contexts on blocking pool threads, with time, stack, and heap limits. They receive only JSON data and the `mc` script API. Live responses and logs stay in memory. Unsaved draft text is persisted only with the user’s restore preference. Mutations made by scripts when sending a request do not alter the saved request template.
 
 The optional Local API is an HTTP/1 listener owned by desktop state. It binds IPv4 loopback on an assigned port, authenticates with an in-memory key, and limits simultaneous connections and their duration. Its read queries use workspace and collection IDs plus keyset pagination; the listener never reads request templates.
 

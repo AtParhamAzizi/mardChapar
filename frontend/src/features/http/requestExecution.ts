@@ -49,14 +49,15 @@ export function cancelledOutput(): HttpOutput {
 
 export function mergeVariableChanges(current: Variables, initial: Variables, result: Variables): Variables {
   const keys = new Set([...Object.keys(initial), ...Object.keys(result)]);
-  const next = new Map(Object.entries(current));
+  let next: Map<string, Variables[string]> | undefined;
   for (const key of keys) {
     if (JSON.stringify(Object.hasOwn(initial, key) ? initial[key] : undefined) ===
         JSON.stringify(Object.hasOwn(result, key) ? result[key] : undefined)) continue;
+    next ??= new Map(Object.entries(current));
     if (Object.hasOwn(result, key)) next.set(key, result[key]);
     else next.delete(key);
   }
-  return Object.fromEntries(next);
+  return next ? Object.fromEntries(next) : current;
 }
 
 export function canCancelWithEscape(key: string, prevented: boolean, blocked: boolean) {

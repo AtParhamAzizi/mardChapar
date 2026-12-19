@@ -1,5 +1,5 @@
 import type { Json, Variables } from "../../../services/http.ts";
-import { dynamicVariables } from "../requestVariables.ts";
+import { dynamicVariables, variableScope } from "../requestVariables.ts";
 import type { Suggestion } from "./protocol.ts";
 
 export type VariableIndex = { name: string; key: string; source: string; type: string }[];
@@ -9,14 +9,12 @@ function valueType(value: Json) {
 }
 
 export function indexVariables(session: Variables, environment: Variables = {}): VariableIndex {
-  const entries = new Map([...dynamicVariables].map(([name, type]) => [name, { name, key: name.toLowerCase(), type, source: "Dynamic" }]));
-  for (const [source, values] of [["Active environment", environment], ["Session", session]] as const) {
-    for (const [name, value] of Object.entries(values)) {
-      if (!name.trim() || name !== name.trim() || /[{}\r\n]/.test(name)) continue;
-      entries.set(name, { name, key: name.toLowerCase(), type: valueType(value), source });
-    }
-  }
-  return Array.from(entries.values()).sort((left, right) => left.name.localeCompare(right.name));
+  const names = new Set([...dynamicVariables.keys(), ...Object.keys(environment), ...Object.keys(session)]);
+  return [...names].flatMap((name) => {
+    if (!name.trim() || name !== name.trim() || /[{}\r\n]/.test(name)) return [];
+    const { source, value } = variableScope(name, session, environment);
+    return [{ name, key: name.toLowerCase(), type: value === undefined ? dynamicVariables.get(name) ?? "unknown" : valueType(value), source }];
+  }).sort((left, right) => left.name.localeCompare(right.name));
 }
 
 export function templateCompletions(code: string, position: number, variables: VariableIndex): Suggestion[] | undefined {

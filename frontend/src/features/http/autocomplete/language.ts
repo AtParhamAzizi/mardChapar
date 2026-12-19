@@ -42,6 +42,12 @@ export function createScriptLanguage(libraries: Record<string, string>, httpType
       scriptSnapshot = ts.ScriptSnapshot.fromString(code);
     }
     const position = query.position;
+    if (query.action === "syntax") {
+      const spans = service.getSyntacticClassifications(script, { start: 0, length: code.length });
+      return { items: [], syntax: spans.length > 3000 ? undefined : spans.map(({ textSpan, classificationType }) => ({
+        ...textSpan, kind: classificationType,
+      })) };
+    }
     if (query.action === "hover") {
       const info = service.getQuickInfoAtPosition(script, position);
       return { items: [], detail: info && { signature: displays(info.displayParts), description: displays(info.documentation) } };

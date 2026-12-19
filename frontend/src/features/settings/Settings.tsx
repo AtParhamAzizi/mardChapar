@@ -1,18 +1,14 @@
-import { Check, Database, Moon, Sun } from "lucide-react";
+import { Check, Database } from "lucide-react";
 import { useState } from "react";
-import type { Snapshot, Theme } from "../../services/workspaces";
+import type { Snapshot } from "../../services/workspaces";
+import { palettes, type Appearance } from "../../app/useAppearance";
 import { LocalApiSettings } from "./LocalApiSettings";
 import { parseConcurrencyLimit } from "./networkSettings";
 
-const palettes = [
-  { value: "dark", label: "Black Crimson", Icon: Moon },
-  { value: "light", label: "White Crimson", Icon: Sun },
-] as const;
-
-export function Settings({ state, busy, setTheme, setConcurrency, restoreDrafts, toggleDrafts, shortcuts }: {
+export function Settings({ state, busy, appearance, setConcurrency, restoreDrafts, toggleDrafts, shortcuts }: {
   state: Snapshot;
   busy: boolean;
-  setTheme: (theme: Theme) => void;
+  appearance: Appearance;
   setConcurrency: (limit: number) => void;
   restoreDrafts: boolean;
   toggleDrafts: (on: boolean) => void;
@@ -33,21 +29,46 @@ export function Settings({ state, busy, setTheme, setConcurrency, restoreDrafts,
         <h2>Appearance</h2>
         <p>Choose a palette for the desktop workspace.</p>
         <div className="theme-options" role="group" aria-label="Desktop palettes">
-          {palettes.map(({ value, label, Icon }) => (
+          {palettes.map(([value, label]) => (
             <button key={value} className="theme-option" type="button"
-              aria-pressed={state.theme === value} onClick={() => setTheme(value)} disabled={busy}>
+              aria-pressed={appearance.palette === value} onClick={() => void appearance.select(value)} disabled={busy}>
               <span aria-hidden="true" className="theme-preview" data-palette={value} />
               <span className="theme-option-label">
-                <Icon aria-hidden="true" size={16} /> {label}
-                {state.theme === value && <Check aria-hidden="true" className="theme-option-check" size={15} />}
+                {label}
+                {appearance.palette === value && <Check aria-hidden="true" className="theme-option-check" size={15} />}
               </span>
             </button>
           ))}
         </div>
+        <div className="appearance-controls">
+          <label className="http-label">Accent
+            <select className="http-input" value={appearance.accent} onChange={(event) => {
+              const value = event.target.value;
+              if (value === "crimson" || value === "wine" || value === "rose") appearance.setAccent(value);
+            }}><option value="crimson">Crimson</option><option value="wine">Wine</option><option value="rose">Rose</option></select>
+          </label>
+          <label className="http-label">Density
+            <select className="http-input" value={appearance.density}
+              onChange={(event) => appearance.setDensity(event.target.value === "compact" ? "compact" : "comfortable")}>
+              <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
+            </select>
+          </label>
+          <label className="http-label">Editor font size
+            <select className="http-input" value={appearance.fontSize} onChange={(event) => appearance.setFontSize(Number(event.target.value))}>
+              {Array.from({ length: 10 }, (_, index) => index + 11).map((size) => <option key={size} value={size}>{size} px</option>)}
+            </select>
+          </label>
+          <label className="http-label">Motion
+            <select className="http-input" value={appearance.motion}
+              onChange={(event) => appearance.setMotion(event.target.value === "reduced" ? "reduced" : "system")}>
+              <option value="system">Follow system</option><option value="reduced">Reduced motion</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div className="setting-card">
         <h2 className="flex items-center gap-2"><Database size={17} /> Storage</h2>
-        <p>Workspaces and preferences are saved in this SQLite database.</p>
+        <p>Workspaces and network settings are saved in SQLite. Appearance and panel preferences are saved on this device.</p>
         <code className="local-path">{state.databasePath}</code>
       </div>
       <LocalApiSettings />

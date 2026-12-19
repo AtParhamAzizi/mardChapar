@@ -5,6 +5,8 @@
   "permissions": [
     "allow-workspace-state",
     "allow-mutate-workspace",
+    "allow-workspace-variables",
+    "allow-save-workspace-variables",
     "allow-send-http",
     "allow-send-http-execution",
     "allow-cancel-http",

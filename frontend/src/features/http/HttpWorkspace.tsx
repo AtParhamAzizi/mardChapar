@@ -14,7 +14,7 @@ export type WorkspaceAction = { kind: "new" | "duplicate" | "import" | "console"
 type CollectionEditor = "new" | Pick<Collection, "id" | "name"> | { id: number; parent: string[] };
 
 export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, update, send, cancel, setDraft, intent, consume,
-  tabs, addTab, selectTab, closeTab, relocate }: {
+  tabs, addTab, selectTab, closeTab, reorderTab, relocate }: {
   workspaceId: number; showLibrary: boolean; showEditor: () => void;
   session: HttpSession; update: (patch: Partial<HttpSession>) => void;
   send: () => void; cancel: () => void; setDraft: (saved?: SavedRequest, preferredCollection?: RequestLocation) => void;
@@ -22,6 +22,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
   tabs: RequestTab[];
   addTab: (duplicate: boolean) => void;
   selectTab: (id: number) => void;
+  reorderTab: (id: number, target: number) => void;
   closeTab: (id: number) => void;
   relocate: (request: number, collection: number, folder: string[]) => void;
 }) {
@@ -262,6 +263,9 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
         else { setActionError(""); setSaving(true); }
       } else if (event.shiftKey && (key === "t" || key === "d") && canAdd) {
         event.preventDefault(); addTab(key === "d");
+      } else if (key === "w" && !event.shiftKey) {
+        const tab = tabs.find(({ id }) => id === session.id);
+        if (tab) { event.preventDefault(); requestClose(tab); }
       } else if (key === "tab" && tabs.length > 1) {
         event.preventDefault();
         const current = tabs.findIndex(({ id }) => id === session.id);
@@ -333,7 +337,7 @@ export function HttpWorkspace({ workspaceId, showLibrary, showEditor, session, u
         : <>
           <RequestTabs tabs={tabs} active={session.id} disabled={busy} canAdd={canAdd}
             add={(duplicate) => { setFocusUrl(!duplicate); addTab(duplicate); }}
-            select={(id) => { setFocusUrl(false); selectTab(id); }} close={requestClose} />
+            select={(id) => { setFocusUrl(false); selectTab(id); }} close={requestClose} reorder={reorderTab} />
           <HttpWorkbench key={`${session.id}:${editorVersion}`} workspaceId={workspaceId} session={session} update={update} send={send} cancel={cancel}
             focusUrl={focusUrl} showConsole={showConsole} onActions={() => setRequestActions(true)}
             onSave={() => { setActionError(""); setSaving(true); }} onNew={() => choose({ kind: "new" })} busy={busy} />

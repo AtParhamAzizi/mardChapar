@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::error::{AppError, ErrorCode, Stage};
 use crate::executions::{ExecutionManager, ExecutionState, parse_id};
-use crate::http::{HttpEngine, HttpInput, HttpOutput, Snippet, SnippetFormat};
+use crate::http::{HttpEngine, HttpInput, HttpOutput, Snippet, SnippetFormat, Variables};
 use crate::local_api::{Endpoint, LocalApi};
 use crate::storage::{
     AnalyticsDashboard, AnalyticsRange, Collection, CollectionChange, ExampleChange,
@@ -83,6 +83,7 @@ impl From<StoreError> for CommandError {
         let code = match &error {
             StoreError::InvalidName => "invalidName",
             StoreError::InvalidConcurrency => "invalidConcurrency",
+            StoreError::InvalidVariables => "invalidVariables",
             StoreError::DuplicateName => "duplicateName",
             StoreError::MissingWorkspace => "missingWorkspace",
             StoreError::LastWorkspace => "lastWorkspace",
@@ -244,6 +245,33 @@ pub async fn send_http(
     input: HttpInput,
 ) -> Result<HttpOutput, CommandError> {
     execute_http(&desktop, workspace_id, 0, Uuid::new_v4(), input, |_| {}).await
+}
+
+#[tauri::command]
+pub async fn workspace_variables(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+) -> Result<Variables, CommandError> {
+    desktop
+        .store()
+        .await?
+        .workspace_variables(workspace_id)
+        .await
+        .map_err(CommandError::read)
+}
+
+#[tauri::command]
+pub async fn save_workspace_variables(
+    desktop: State<'_, DesktopState>,
+    workspace_id: i64,
+    variables: Variables,
+) -> Result<(), CommandError> {
+    desktop
+        .store()
+        .await?
+        .save_workspace_variables(workspace_id, &variables)
+        .await
+        .map_err(CommandError::write)
 }
 
 #[derive(Clone, Serialize)]

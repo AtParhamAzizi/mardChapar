@@ -4,6 +4,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "workspace_state",
             "mutate_workspace",
+            "workspace_variables",
+            "save_workspace_variables",
             "send_http",
             "send_http_execution",
             "cancel_http",

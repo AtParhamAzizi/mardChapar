@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Variables } from "./http";
 
 export type Theme = "dark" | "light";
 export type Workspace = { id: number; name: string; createdAt: string };
@@ -19,6 +20,10 @@ export type Change =
 export const loadWorkspaces = () => invoke<Snapshot>("workspace_state");
 export const changeWorkspace = (change: Change) =>
   invoke<Snapshot>("mutate_workspace", { change });
+export const loadWorkspaceVariables = (workspaceId: number) =>
+  invoke<Variables>("workspace_variables", { workspaceId });
+export const saveWorkspaceVariables = (workspaceId: number, variables: Variables) =>
+  invoke<void>("save_workspace_variables", { workspaceId, variables });
 
 export function errorMessage(error: unknown): string {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {

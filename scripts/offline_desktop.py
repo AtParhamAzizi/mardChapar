@@ -169,6 +169,110 @@ def verify_intellisense(app):
     app.type(post, "", clear=True)
 
 
+def editor_key(app, selector, key, options=""):
+    app.js(f"""document.querySelector({json.dumps(selector)}).dispatchEvent(
+        new KeyboardEvent('keydown', {{key:{json.dumps(key)}, bubbles:true, cancelable:true{options}}}))""")
+
+
+def verify_phase3_editor(app, origin):
+    app.button("HTTP client")
+    app.button("New request")
+    url = '[aria-label="Request URL"]'
+    app.type(url, origin + "/{{missingValue}}")
+    app.click(".url-variable-preview summary")
+    assert "Missing" in app.js("return document.querySelector('.url-variable-preview').innerText")
+    app.type(url, origin, clear=True)
+    app.button("Body", "//div[@aria-label='Request sections']")
+    app.click('//select[option[@value="json"]]/option[@value="json"]', "xpath")
+    editor = 'textarea[aria-label="Request body"]'
+    app.type(editor, '{"name":"Ada",}', clear=True)
+    wait_until(lambda: app.js(f"return document.querySelector('{editor}')?.getAttribute('aria-invalid')") == "true",
+               "invalid JSON diagnosed")
+    app.type(editor, '{"name":"Ada","items":[1,2]}', clear=True)
+    app.button("Format JSON")
+    assert "\n  " in app.js(f"return document.querySelector('{editor}').value")
+    editor_key(app, editor, "h", ", ctrlKey:true")
+    app.type('[aria-label="Find text"]', "Ada")
+    app.type('[aria-label="Replacement text"]', "Grace")
+    app.button("Next", "//div[@aria-label='Find in editor']")
+    app.button("Replace match")
+    assert "Grace" in app.js(f"return document.querySelector('{editor}').value")
+    editor_key(app, editor, "Escape")
+    assert not app.js("return document.querySelector('.editor-find') !== null")
+    app.button("Hide response")
+    assert app.js("return document.querySelector('#workbench-response').hidden")
+    app.button("Show response")
+    assert not app.js("return document.querySelector('#workbench-response').hidden")
+    app.button("Send")
+    wait_until(lambda: app.find('.http-response-meta strong'), "edited request response")
+    app.button("Timing", "//div[@aria-label='Response sections']")
+    assert "Until response headers" in app.js("return document.querySelector('[aria-label=\"Measured request timing\"]').innerText")
+
+
+def verify_saved_variables(origin, path):
+    first = "persist_fixture"
+    second = "unrevealed_fixture"
+    first_value = "workspace-variable-Fixture"
+    second_value = "second-variable-Fixture"
+
+    def stored():
+        with sqlite3.connect(path) as database:
+            row = database.execute("SELECT values_json FROM workspace_variables WHERE workspace_id = ?", (workspace_id,)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def show(app, name):
+        app.click(f'[aria-label="Show value for {name}"]')
+
+    with Desktop() as app:
+        try:
+            app.heading("HTTP client")
+        except AssertionError:
+            raise AssertionError(app.js("""return {
+                heading: document.querySelector('h1')?.textContent,
+                loading: document.querySelector('.workspace-notice [role=status], .workspace-notice[role=status]')?.textContent,
+                failure: document.querySelector('.workspace-notice [role=alert], .startup [role=alert]')?.textContent
+            }""")) from None
+        app.button("Overview")
+        app.new_workspace("Saved variable test")
+        app.heading("Saved variable test")
+        workspace_id = int(app.js("return document.querySelector('[aria-label=\"Active workspace\"]').value"))
+        app.button("HTTP client")
+        app.button("Variables", "//div[@aria-label='Request sections']")
+        for key, value in ((first, first_value), (second, second_value)):
+            app.type('.http-editor input[maxlength="128"]', key)
+            app.type('.http-editor input[type="password"]', value)
+            app.button("Set variable")
+        wait_until(lambda: stored().get(first) == first_value and stored().get(second) == second_value,
+                   "both workspace values saved")
+        assert first_value not in app.js("return document.querySelector('.http-variables').textContent")
+        show(app, first)
+        contents = app.js("return document.querySelector('.http-variables').textContent")
+        assert first_value in contents and second_value not in contents
+        app.click(f'[aria-label="Hide value for {first}"]')
+        assert first_value not in app.js("return document.querySelector('.http-variables').textContent")
+        show(app, first)
+
+    with Desktop() as app:
+        app.heading("HTTP client")
+        app.button("Variables", "//div[@aria-label='Request sections']")
+        assert first_value not in app.js("return document.querySelector('.http-variables').textContent")
+        show(app, first)
+        assert first_value in app.js("return document.querySelector('.http-variables').textContent")
+        app.type('[aria-label="Request URL"]', origin + "/{{" + first + "}}", clear=True)
+        app.button("Send")
+        wait_until(lambda: app.js("""return JSON.parse(
+            document.querySelector('[aria-label="Response body"]')?.textContent || '{}').path""") == "/" + first_value,
+            "a saved workspace variable resolves in a request after restart")
+        app.click(f'[aria-label="Remove variable {first}"]')
+        wait_until(lambda: first not in stored() and stored().get(second) == second_value, "removal saved")
+
+    with Desktop() as app:
+        app.heading("HTTP client")
+        app.button("Variables", "//div[@aria-label='Request sections']")
+        assert not app.find(f'[aria-label="Show value for {first}"]')
+        assert app.find(f'[aria-label="Show value for {second}"]')
+
+
 class EchoHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.echo()
@@ -443,10 +547,20 @@ def verify_http(app):
         app.type('[aria-label="Pre-request JavaScript"]', 'mc.assert(mc.getvariable("from_echo") === "loopback");', clear=True)
         app.script_stage("Post-response")
         app.type('[aria-label="Post-response JavaScript"]', 'mc.test("Chained request", () => mc.response.json().path === "/loopback");', clear=True)
+        assert app.js('return document.querySelector(\'textarea[aria-label="Post-response JavaScript"]\').value') == (
+            'mc.test("Chained request", () => mc.response.json().path === "/loopback");'
+        ), "post-response editor did not replace its previous value"
         app.type('[aria-label="Request URL"]', origin + "/{{from_echo}}", clear=True)
         app.button("Send")
-        wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSChained request",
-                   "second request using a variable from the first response")
+        try:
+            wait_until(lambda: app.js("return document.querySelector('.http-tests li')?.textContent") == "PASSChained request",
+                       "second request using a variable from the first response")
+        except AssertionError:
+            raise AssertionError(app.js("""return {
+                panel: document.querySelector('[aria-label="Response sections"] [aria-pressed=true]')?.textContent,
+                reports: Array.from(document.querySelectorAll('.http-tests li'), row => row.textContent),
+                failure: document.querySelector('.request-error [role=alert] strong')?.textContent,
+            }""")) from None
 
 
 def save_quick_start(app, origin):
@@ -1142,6 +1256,8 @@ def verify_variable_capture(app, origin):
 
 def verify_saved_example(app):
     app.button("Examples")
+    wait_until(lambda: app.js("""return Array.from(document.querySelectorAll('button')).some(button =>
+        button.textContent.trim() === 'Save response as example' && !button.disabled)"""), "response examples loaded")
     app.button("Save response as example")
     app.type('dialog input[name="example-name"]', "Sample greeting")
     app.type('dialog textarea[name="example-body"]', '{"greeting":"reviewed"}', clear=True)
@@ -1408,11 +1524,21 @@ def run():
     ) as driver:
         try:
             wait_until(driver_ready)
+            if os.environ.get("MARDCHAPAR_ACCEPTANCE_VARIABLES_ONLY") == "1":
+                verify_saved_variables(origin, path)
+                print("PASS: per-variable reveal, offline persistence, resolution, and removal across restarts.")
+                return
             if os.environ.get("MARDCHAPAR_ACCEPTANCE_EXECUTION_ONLY") == "1":
                 with Desktop() as app:
                     app.heading("HTTP client")
                     verify_request_execution(app)
                 print("PASS: isolated request cancellation and queueing.")
+                return
+            if os.environ.get("MARDCHAPAR_ACCEPTANCE_PHASE3_ONLY") == "1":
+                with Desktop() as app:
+                    app.heading("HTTP client")
+                    verify_phase3_editor(app, origin)
+                print("PASS: isolated request editing, variable warnings, response panels, and timing.")
                 return
             with Desktop() as app:
                 app.heading("HTTP client")
@@ -1471,6 +1597,19 @@ def run():
 
                 app.button("Settings")
                 set_concurrency(app, 3)
+                wait_until(lambda: app.js("return Array.from(document.querySelectorAll('.theme-option')).every(button => !button.disabled)"),
+                           "appearance controls available after saving network settings")
+                for palette in ("midnight", "contrast", "system"):
+                    selector = f'.theme-option:has([data-palette="{palette}"])'
+                    app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center'}})")
+                    app.click(selector)
+                    wait_until(lambda: app.js(f"return document.querySelector({json.dumps(selector)}).getAttribute('aria-pressed')") == "true",
+                               f"selected {palette} palette")
+                app.js("document.querySelector('.appearance-controls').scrollIntoView({block: 'center'})")
+                app.click('//select[option[@value="compact"]]/option[@value="compact"]', "xpath")
+                app.click('//select[option[@value="16"]]/option[@value="16"]', "xpath")
+                editor_key(app, ".sidebar-resizer", "ArrowRight")
+                app.js("document.querySelector('.theme-option:has([data-palette=light])').scrollIntoView({block:'center'})")
                 app.button("White Crimson")
                 wait_until(lambda: app.js("return getComputedStyle(document.documentElement).colorScheme") == "light")
                 app.click('[aria-label="Light theme"]')
@@ -1488,6 +1627,8 @@ def run():
                 app.type('[aria-label="Request URL"]', origin + "/restored-draft")
                 app.button("New request")
                 app.type('[aria-label="Request URL"]', origin + "/restored-other")
+                editor_key(app, '.request-tab-item[data-active="true"] > button', "ArrowLeft", ", shiftKey:true, altKey:true")
+                assert app.js("return document.querySelector('.request-tab-item:first-child').dataset.active") == "true"
                 wait_until(lambda: app.js("return Object.keys(localStorage).some(key => key.startsWith('mardchapar.request-session.v1.') && localStorage.getItem(key).includes('restored-other'))"),
                            "draft snapshot persisted")
 
@@ -1496,6 +1637,10 @@ def run():
                 wait_until(lambda: app.js("return document.querySelector('[aria-label=\"Request URL\"]')?.value?.endsWith('/restored-other')"),
                            "active unsaved draft restored")
                 assert app.js("return document.querySelector('.request-tablist').textContent.includes('/restored-draft')")
+                assert app.js("return document.querySelector('.request-tab-item:first-child').dataset.active") == "true"
+                assert app.js("return document.documentElement.dataset.density") == "compact"
+                assert app.js("return document.documentElement.style.getPropertyValue('--editor-font-size')") == "16px"
+                assert app.js("return document.querySelector('.sidebar-resizer').getAttribute('aria-valuenow')") == "200"
                 app.button("Overview")
                 app.heading("Offline API v2")
                 assert app.js("return document.documentElement.dataset.theme") == "light"
@@ -1524,13 +1669,15 @@ def run():
                 verify_intellisense(app)
                 verify_collection_moves(app)
                 verify_request_execution(app)
+                verify_phase3_editor(app, origin)
 
+            verify_saved_variables(origin, path)
             with sqlite3.connect(path) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         finally:
             driver.terminate()
             driver.wait(timeout=10)
-    print("PASS: HTTP settings, independent cancellation and queueing, JavaScript, response search and cookies, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide, preferences and theme.")
+    print("PASS: HTTP settings, independent cancellation and queueing, JavaScript, request editor, response search, cookies and timing, header toggles and binary test files over loopback; collection management, isolation and reopen; authenticated Local API, service catalog and analytics; desktop relaunch, workspaces, guide, preferences, themes and tab order.")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,59 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tempfile::tempdir;
 
 #[tokio::test]
+async fn workspace_variables_survive_reopen_and_clear_without_leaking_between_workspaces()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let path = directory.path().join("variables.sqlite3");
+    let store = Store::open(&path).await?;
+    let first = store.snapshot().await?.active_workspace_id;
+    let second = store
+        .mutate(WorkspaceChange::Create {
+            name: "Other".into(),
+        })
+        .await?
+        .active_workspace_id;
+    let original = [
+        ("access_token".into(), serde_json::json!("local-fixture")),
+        ("last_status".into(), serde_json::json!(200)),
+        ("empty".into(), serde_json::json!("")),
+    ]
+    .into();
+    store.save_workspace_variables(first, &original).await?;
+    drop(store);
+
+    let reopened = Store::open(&path).await?;
+    assert_eq!(reopened.workspace_variables(first).await?, original);
+    assert!(reopened.workspace_variables(second).await?.is_empty());
+    let invalid = [("broken\nname".into(), serde_json::json!("invalid"))].into();
+    assert!(matches!(
+        reopened.save_workspace_variables(first, &invalid).await,
+        Err(StoreError::InvalidVariables)
+    ));
+    assert_eq!(reopened.workspace_variables(first).await?, original);
+    reopened
+        .save_workspace_variables(first, &Default::default())
+        .await?;
+    reopened.save_workspace_variables(second, &original).await?;
+    reopened
+        .mutate(WorkspaceChange::Delete { id: second })
+        .await?;
+    assert!(matches!(
+        reopened.save_workspace_variables(second, &original).await,
+        Err(StoreError::MissingWorkspace)
+    ));
+    drop(reopened);
+
+    let reopened = Store::open(&path).await?;
+    assert!(reopened.workspace_variables(first).await?.is_empty());
+    assert!(matches!(
+        reopened.workspace_variables(second).await,
+        Err(StoreError::MissingWorkspace)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
 async fn initializes_and_reopens_the_database() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let path = dir.path().join("data").join("workspaces.sqlite3");

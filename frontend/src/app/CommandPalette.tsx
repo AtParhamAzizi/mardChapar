@@ -1,7 +1,9 @@
 import { Search } from "lucide-react";
 import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { CollectionDialog } from "../features/http/CollectionDialogs";
-import { findCommands, type Command } from "./commandSearch";
+import { findCommands, rememberCommand, type Command } from "./commandSearch";
+
+let recent: readonly string[] = [];
 
 export function CommandPalette({ commands, close }: { commands: Command[]; close: () => void }) {
   const [query, setQuery] = useState("");
@@ -9,9 +11,10 @@ export function CommandPalette({ commands, close }: { commands: Command[]; close
   const list = useId();
   const input = useRef<HTMLInputElement>(null);
   const deferred = useDeferredValue(query);
-  const matches = useMemo(() => findCommands(commands, deferred), [commands, deferred]);
+  const matches = useMemo(() => findCommands(commands, deferred, 50, recent), [commands, deferred]);
   const selected = Math.min(index, matches.length - 1);
   function run(command: Command) {
+    recent = rememberCommand(recent, command);
     close();
     command.run();
   }
@@ -23,7 +26,7 @@ export function CommandPalette({ commands, close }: { commands: Command[]; close
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            const command = (deferred === query ? matches : findCommands(commands, query))[Math.max(0, selected)];
+            const command = (deferred === query ? matches : findCommands(commands, query, 50, recent))[deferred === query ? Math.max(0, selected) : 0];
             if (command) run(command);
           }
           if ((event.key === "ArrowDown" || event.key === "ArrowUp") && matches.length) {
